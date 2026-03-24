@@ -6,6 +6,7 @@ const { stdin: input, stdout: output } = require("process");
 const {
   actionIds,
   buildActionRoutesFromArgs,
+  buildKnobDefaultMap,
   buildBufferAllocationMap,
   buildFixedValuesFromArgs,
   buildKnobRoutesFromArgs,
@@ -16,6 +17,7 @@ const {
   knobIds,
   printSummary,
   stageInstanceKey,
+  transformKinds,
   writeGeneratedEffect,
 } = require("./generated_chain_core.js");
 
@@ -27,10 +29,18 @@ function parseArgs(argv) {
   const options = {
     force: false,
     buffers: new Map(),
-    knobs: new Map(),
+    knobRoutes: new Map(),
+    knobDefaults: new Map(),
     fixed: new Map(),
-    actions: new Map(),
+    actionRoutes: new Map(),
   };
+
+  function pushMultiValue(targetMap, key, value) {
+    if (!targetMap.has(key)) {
+      targetMap.set(key, []);
+    }
+    targetMap.get(key).push(value);
+  }
 
   for (let index = 2; index < argv.length; index += 1) {
     const argument = argv[index];
@@ -53,7 +63,17 @@ function parseArgs(argv) {
     }
     if (argument === "--knob" && index + 1 < argv.length) {
       const [knobId, target] = argv[++index].split("=");
-      options.knobs.set(knobId, target);
+      pushMultiValue(options.knobRoutes, knobId, target);
+      continue;
+    }
+    if (argument === "--knob-route" && index + 1 < argv.length) {
+      const [knobId, target] = argv[++index].split("=");
+      pushMultiValue(options.knobRoutes, knobId, target);
+      continue;
+    }
+    if (argument === "--knob-default" && index + 1 < argv.length) {
+      const [knobId, value] = argv[++index].split("=");
+      options.knobDefaults.set(knobId, Number.parseFloat(value));
       continue;
     }
     if (argument === "--fixed" && index + 1 < argv.length) {
@@ -63,7 +83,12 @@ function parseArgs(argv) {
     }
     if (argument === "--action" && index + 1 < argv.length) {
       const [actionKey, target] = argv[++index].split("=");
-      options.actions.set(actionKey, target);
+      pushMultiValue(options.actionRoutes, actionKey, target);
+      continue;
+    }
+    if (argument === "--action-route" && index + 1 < argv.length) {
+      const [actionKey, target] = argv[++index].split("=");
+      pushMultiValue(options.actionRoutes, actionKey, target);
       continue;
     }
     fail(`Unknown argument: ${argument}`);
@@ -137,9 +162,10 @@ function buildConfigFromArgs(options, allEffects) {
     name: options.name,
     stages,
     bufferAllocations: buildBufferAllocationMap(stages, options.buffers),
-    knobRoutes: buildKnobRoutesFromArgs(stages, options.knobs),
+    knobDefaults: buildKnobDefaultMap(options.knobDefaults),
+    knobRoutes: buildKnobRoutesFromArgs(stages, options.knobRoutes),
     fixedValues: buildFixedValuesFromArgs(stages, options.fixed),
-    actionRoutes: buildActionRoutesFromArgs(stages, options.actions),
+    actionRoutes: buildActionRoutesFromArgs(stages, options.actionRoutes),
   });
 }
 
@@ -179,6 +205,7 @@ async function buildConfigInteractively(allEffects) {
     buildBufferAllocationMap(stages, bufferAllocations);
 
     const knobRoutes = [];
+    const knobDefaults = new Map();
     const usedTargets = new Set();
     const allParameters = stages.flatMap((stage, stageIndex) =>
       stage.parameters.map((parameter) => ({
@@ -189,26 +216,51 @@ async function buildConfigInteractively(allEffects) {
     );
 
     for (const knobId of knobIds) {
-      const availableTargets = [
-        { summary: "unused", route: null },
-        ...allParameters
+      const availableCount = allParameters.filter(
+        (entry) => !usedTargets.has(stageInstanceKey(stages[entry.stageIndex].stageKey, entry.parameter.id)),
+      ).length;
+      const routeCount = await promptInt(
+        rl,
+        `How many routes for knob "${knobId}"`,
+        availableCount > 0 ? 1 : 0,
+        0,
+        availableCount,
+      );
+      const routes = [];
+      for (let routeIndex = 0; routeIndex < routeCount; routeIndex += 1) {
+        const availableTargets = allParameters
           .filter((entry) => !usedTargets.has(stageInstanceKey(stages[entry.stageIndex].stageKey, entry.parameter.id)))
           .map((entry) => ({
             summary: entry.summary,
             route: { stageIndex: entry.stageIndex, parameterId: entry.parameter.id },
-          })),
-      ];
-      const choice = await promptChoice(
-        rl,
-        `Route knob "${knobId}"`,
-        availableTargets.map((entry) => entry.summary),
-        0,
-      );
-      const selectedRoute = availableTargets[choice].route;
-      knobRoutes.push(selectedRoute);
-      if (selectedRoute !== null) {
+          }));
+        const choice = await promptChoice(
+          rl,
+          `Route ${knobId} target ${routeIndex + 1}`,
+          availableTargets.map((entry) => entry.summary),
+          0,
+        );
+        const selectedRoute = availableTargets[choice].route;
+        const transformIndex = await promptChoice(
+          rl,
+          `Transform for ${stages[selectedRoute.stageIndex].stageKey}.${selectedRoute.parameterId}`,
+          transformKinds.map((entry) => entry.label),
+          0,
+        );
+        const transformDefinition = transformKinds[transformIndex];
+        const transform = { kind: transformDefinition.id };
+        if (transformDefinition.requiresOperand) {
+          transform.operand = await promptFloat(
+            rl,
+            `Operand for ${transformDefinition.label}`,
+            transformDefinition.id === "add" ? 0.0 : 1.0,
+          );
+        }
+        routes.push({ ...selectedRoute, transform });
         usedTargets.add(stageInstanceKey(stages[selectedRoute.stageIndex].stageKey, selectedRoute.parameterId));
       }
+      knobRoutes.push(routes);
+      knobDefaults.set(knobId, await promptFloat(rl, `Default raw value for knob "${knobId}"`, 0.5));
     }
 
     const fixedValues = new Map();
@@ -229,7 +281,7 @@ async function buildConfigInteractively(allEffects) {
 
     const actionRoutes = [];
     for (const actionInfo of actionIds) {
-      const entries = [{ summary: "none", route: { type: "none" } }];
+      const entries = [];
       for (let stageIndex = 0; stageIndex < stages.length; stageIndex += 1) {
         const stage = stages[stageIndex];
         entries.push({
@@ -243,19 +295,29 @@ async function buildConfigInteractively(allEffects) {
           });
         }
       }
-      const choice = await promptChoice(
-        rl,
-        `Route ${actionInfo.label}`,
-        entries.map((entry) => entry.summary),
-        0,
-      );
-      actionRoutes.push(entries[choice].route);
+      const routeCount = await promptInt(rl, `How many routes for ${actionInfo.label}`, 0, 0, entries.length);
+      const usedEntries = new Set();
+      const routes = [];
+      for (let routeIndex = 0; routeIndex < routeCount; routeIndex += 1) {
+        const availableEntries = entries.filter((_, index) => !usedEntries.has(index));
+        const choice = await promptChoice(
+          rl,
+          `Route ${actionInfo.label} target ${routeIndex + 1}`,
+          availableEntries.map((entry) => entry.summary),
+          0,
+        );
+        const selectedEntry = availableEntries[choice];
+        usedEntries.add(entries.indexOf(selectedEntry));
+        routes.push(selectedEntry.route);
+      }
+      actionRoutes.push(routes);
     }
 
     return finalizeConfig({
       name,
       stages,
       bufferAllocations,
+      knobDefaults,
       knobRoutes,
       fixedValues,
       actionRoutes,
@@ -269,7 +331,7 @@ async function main() {
   const options = parseArgs(process.argv);
   const allEffects = discoverEffectMetadata();
   if (allEffects.length === 0) {
-    fail("No composable effects found. Add metadata.json under effects/<name>/ first.");
+    fail("No composable effects found. Add metadata.json under effects/handmade/<name>/ first.");
   }
 
   const config = buildConfigFromArgs(options, allEffects) ?? (await buildConfigInteractively(allEffects));

@@ -1,0 +1,4 @@
+[submodule "vendor/polyend-sdk"]
+	path = vendor/polyend-sdk
+	url = git@github.com:polyend/FxPatchSDK.git
+	branch = master

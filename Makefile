@@ -1,23 +1,36 @@
 TOOLCHAIN ?= arm-none-eabi-
 CUSTOM_COMPILER_OPTIONS ?=
 PATCH_LOAD_ADDR ?= 0x80000000
-AVAILABLE_EFFECTS := $(sort $(patsubst effects/%/,%,$(wildcard effects/*/)))
+POLYEND_SDK_DIR := vendor/polyend-sdk
+LOCAL_EFFECTS_ROOT := effects
+AVAILABLE_EFFECT_DIRS := $(shell find $(LOCAL_EFFECTS_ROOT) -mindepth 2 -maxdepth 2 -type d | sort)
+AVAILABLE_EFFECTS := $(sort $(notdir $(AVAILABLE_EFFECT_DIRS)))
 EFFECT ?= $(firstword $(AVAILABLE_EFFECTS))
 EFFECTS ?= $(EFFECT)
 PATCH_NAME ?= $(EFFECT)
+MATCHING_EFFECT_DIRS := $(shell find $(LOCAL_EFFECTS_ROOT) -mindepth 2 -maxdepth 2 -type d -name "$(EFFECT)" | sort)
+EFFECT_DIR := $(firstword $(MATCHING_EFFECT_DIRS))
 
 ifeq ($(strip $(AVAILABLE_EFFECTS)),)
-$(error No effects found under effects/)
+$(error No effects found under effects/<group>/)
 endif
 
-EFFECT_CPP := effects/$(EFFECT)/Effect.cpp
-EFFECT_HEADER := effects/$(EFFECT)/Effect.h
-EFFECT_METADATA_JSON := effects/$(EFFECT)/metadata.json
-LEGACY_HOST_SUPPORT_CPP := effects/$(EFFECT)/HostSupport.cpp
-EFFECT_LOCAL_CPP := $(filter-out $(EFFECT_CPP) $(LEGACY_HOST_SUPPORT_CPP),$(wildcard effects/$(EFFECT)/*.cpp))
+ifeq ($(words $(MATCHING_EFFECT_DIRS)),0)
+$(error Unknown EFFECT '$(EFFECT)'. Available effects: $(AVAILABLE_EFFECTS))
+endif
+
+ifneq ($(words $(MATCHING_EFFECT_DIRS)),1)
+$(error EFFECT '$(EFFECT)' is ambiguous. Matching directories: $(MATCHING_EFFECT_DIRS))
+endif
+
+EFFECT_CPP := $(EFFECT_DIR)/Effect.cpp
+EFFECT_HEADER := $(EFFECT_DIR)/Effect.h
+EFFECT_METADATA_JSON := $(EFFECT_DIR)/metadata.json
+LEGACY_HOST_SUPPORT_CPP := $(EFFECT_DIR)/HostSupport.cpp
+EFFECT_LOCAL_CPP := $(filter-out $(EFFECT_CPP) $(LEGACY_HOST_SUPPORT_CPP),$(wildcard $(EFFECT_DIR)/*.cpp))
 
 ifeq ($(wildcard $(EFFECT_CPP)),)
-$(error Unknown EFFECT '$(EFFECT)'. Available effects: $(AVAILABLE_EFFECTS))
+$(error Missing Effect.cpp for EFFECT '$(EFFECT)' at $(EFFECT_CPP))
 endif
 
 ifeq ($(wildcard $(EFFECT_METADATA_JSON)),)
@@ -58,11 +71,11 @@ CFLAGS := $(COMMON_FLAGS) -std=c11 $(CUSTOM_COMPILER_OPTIONS)
 CXXFLAGS := $(COMMON_FLAGS) -std=c++20 -includecstdint -felide-constructors -Wno-psabi -fno-exceptions -fno-rtti $(EFFECT_SELECTION_FLAGS) $(CUSTOM_COMPILER_OPTIONS)
 HOST_CXXFLAGS := -Wall -Wextra -Werror -O2 -g -std=c++20 -fno-rtti $(EFFECT_SELECTION_FLAGS) $(HOST_MPG123_CFLAGS)
 
-INCLUDES := -I. -Isource -Iinternal
+INCLUDES := -I. -Isource -I$(POLYEND_SDK_DIR)/source -I$(POLYEND_SDK_DIR)/internal
 
-SRC_C := $(wildcard internal/*.c)
+SRC_C := $(POLYEND_SDK_DIR)/internal/patch_main.c
 SRC_CPP := $(wildcard source/*.cpp)
-SRC_CPP += $(wildcard internal/*.cpp)
+SRC_CPP += $(POLYEND_SDK_DIR)/internal/PatchCppWrapper.cpp
 SRC_CPP += $(EFFECT_CPP)
 SRC_CPP += $(EFFECT_LOCAL_CPP)
 OBJ := $(patsubst %.c,$(BUILD_DIR)/%.o,$(SRC_C)) $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(SRC_CPP))
@@ -72,8 +85,8 @@ ARM_BENCH_SRC_C := tools/arm_benchmark_startup.c
 ARM_BENCH_SRC_CPP := tools/arm_benchmark.cpp $(wildcard source/*.cpp) $(EFFECT_CPP) $(EFFECT_LOCAL_CPP) $(GENERATED_HOST_SUPPORT_CPP)
 ARM_BENCH_OBJ := $(patsubst %.c,$(ARM_BENCH_BUILD_DIR)/%.o,$(ARM_BENCH_SRC_C)) $(patsubst %.cpp,$(ARM_BENCH_BUILD_DIR)/%.o,$(ARM_BENCH_SRC_CPP))
 
-LDFLAGS = -nostartfiles --specs=nosys.specs -Wl,-gc-sections -T internal/patch_imx.ld \
-           -Wl,--defsym=PATCH_LOAD_ADDR=$(PATCH_LOAD_ADDR) -Wl,--defsym=end=__patch_bss_end
+LDFLAGS = -nostartfiles --specs=nosys.specs -Wl,-gc-sections -T $(POLYEND_SDK_DIR)/internal/patch_imx.ld \
+	           -Wl,--defsym=PATCH_LOAD_ADDR=$(PATCH_LOAD_ADDR) -Wl,--defsym=end=__patch_bss_end
 
 LIBS := -Wl,--start-group -lstdc++ -lc -lm -lgcc -Wl,--end-group
 
@@ -178,7 +191,7 @@ $(ARM_BENCH_BUILD_DIR)/%.o: %.cpp | $(ARM_BENCH_BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
 
-$(PATCH_ELF): $(OBJ) internal/patch_imx.ld | $(BUILD_DIR)
+$(PATCH_ELF): $(OBJ) $(POLYEND_SDK_DIR)/internal/patch_imx.ld | $(BUILD_DIR)
 	$(LD) $(CXXFLAGS) $(OBJ) -o $@ $(LDFLAGS) $(LIBS)
 
 $(PATCH_BIN): $(PATCH_ELF) | $(BUILD_DIR)

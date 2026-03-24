@@ -200,6 +200,17 @@ async function promptInt(rl, label, defaultValue, minimum, maximum) {
   }
 }
 
+async function promptFloat(rl, label, defaultValue, minimum, maximum) {
+  for (;;) {
+    const answer = (await rl.question(`${label} [${defaultValue}]: `)).trim();
+    const parsed = answer === "" ? defaultValue : Number.parseFloat(answer);
+    if (Number.isFinite(parsed) && parsed >= minimum && parsed <= maximum) {
+      return parsed;
+    }
+    output.write(`Enter a number in ${minimum}..${maximum}.\n`);
+  }
+}
+
 function tokenizeCommand(line) {
   const matches = line.match(/"[^"]*"|\S+/g) ?? [];
   return matches.map((token) => token.replace(/^"(.*)"$/, "$1"));
@@ -393,6 +404,7 @@ async function executeCommand(session, commandLine, rl = null) {
         const config = await hostChain.generateEffectFromSession(session, args[0], {
           promptChoice: (title, entries, defaultIndex) => promptChoice(rl, title, entries, defaultIndex),
           promptInt: (label, defaultValue, minimum, maximum) => promptInt(rl, label, defaultValue, minimum, maximum),
+          promptFloat: (label, defaultValue, minimum, maximum) => promptFloat(rl, label, defaultValue, minimum, maximum),
         }, args[1] === "--force");
         setDetail(session, "Generated Chain", summarizeConfig(config));
         session.statusMessage = `Generated composite effect ${args[0]}.`;

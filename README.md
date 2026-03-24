@@ -13,26 +13,35 @@ Required tools:
 - `g++` for the native host runner
 - `qemu-system-arm` for the Cortex-M7 benchmark targets
 
+Initialize the upstream SDK submodule before building:
+
+```sh
+git submodule update --init --recursive
+```
+
 Develop
 ----------
 
-Effects live under `effects/<effect-name>/`.
+Local effects live under grouped folders:
+
+- `effects/handmade/<effect-name>/` for hand-written standalone effects
+- `effects/generated/<effect-name>/` for generated composite effects
 
 Current examples:
 
-- `effects/auto_wah/`
-- `effects/bitcrush/`
-- `effects/chorus/`
-- `effects/diode_overdrive/`
-- `effects/diode_overdrive_circuit/`
-- `effects/flanger/`
-- `effects/jfet_overdrive/`
-- `effects/passthrough/`
-- `effects/smart_noise_gate/`
-- `effects/tape_delay/`
-- `effects/tape_delay_bitcrush/`
-- `effects/tone_shaper/`
-- `effects/tube_overdrive/`
+- `effects/handmade/auto_wah/`
+- `effects/handmade/bitcrush/`
+- `effects/handmade/chorus/`
+- `effects/handmade/diode_overdrive/`
+- `effects/handmade/diode_overdrive_circuit/`
+- `effects/handmade/flanger/`
+- `effects/handmade/jfet_overdrive/`
+- `effects/handmade/passthrough/`
+- `effects/handmade/smart_noise_gate/`
+- `effects/handmade/tape_delay/`
+- `effects/handmade/tone_shaper/`
+- `effects/handmade/tube_overdrive/`
+- `effects/generated/tape_delay_bitcrush/`
 
 The shared SDK entry point in `source/PatchImpl.cpp` only selects and instantiates the effect chosen by the build.
 
@@ -48,16 +57,16 @@ Repo layout
 
 Source:
 
-- `effects/` effect implementations
-- `source/` shared C++ patch interface and selector
-- `internal/` Endless ABI wrapper and linker script
+- `vendor/polyend-sdk/` upstream Polyend SDK as a git submodule
+- `effects/` project-owned effects, split into `handmade/` and `generated/`
+- `source/` local patch selector, DSP helpers, and the `Patch.h` wrapper around the upstream SDK
 - `tools/` host runner, demo generator, and QEMU support code
 - `docs/` project notes
 
 Effect metadata:
 
-- `effects/<effect>/metadata.json` is the primary source of truth for host presets, parameter labels/defaults, stage actions, and working-buffer requirements
-- legacy `compose.json` and `HostSupport.cpp` files are still understood as fallback inputs for older effects, but new work should use `metadata.json`
+- `effects/handmade/<effect>/metadata.json` is the single editable metadata source for standalone effects
+- generated effects keep `chain.json` plus derived sources; their `metadata.json` is emitted by the generator and should not be hand-edited
 
 JS tool split:
 
@@ -186,7 +195,7 @@ The console also supports `save <file.json>` and `load <file.json>` so you can k
 
 The console is intentionally only a UI shell. If you want to build another frontend later, reuse `tools/host_chain_core.js` and `tools/generated_chain_core.js` instead of scraping console behavior.
 
-`generate <effect-name> [--force]` uses the current stage order and current effective parameter values as the starting point for a generated composite effect. It then asks for working-buffer allocation, knob routing, and footswitch routing, and writes a normal generated effect under `effects/<effect-name>/`.
+`generate <effect-name> [--force]` uses the current stage order and current effective parameter values as the starting point for a generated composite effect. It then asks for working-buffer allocation, multi-route knob routing, transformed knob macros, and footswitch routing, and writes the generated effect under `effects/generated/<effect-name>/`.
 
 Repeated stages are supported. The first instance keeps the base stage name, and later instances use `#2`, `#3`, and so on for routing and action targets.
 
@@ -229,12 +238,38 @@ node tools/generate_chain_effect.js \
   --action hold="toggle:tone_shaper#2"
 ```
 
+For multi-target knob macros with per-route transforms:
+
+```sh
+node tools/generate_chain_effect.js \
+  --force \
+  --name drive_macro \
+  --stages diode_overdrive,tone_shaper \
+  --knob-route left="diode_overdrive.drive|pow_base:2" \
+  --knob-route left="tone_shaper.tone|mul:0.75" \
+  --knob-default left=0.6 \
+  --knob mid=diode_overdrive.tone \
+  --knob-default mid=0.45 \
+  --knob-route right="tone_shaper.level|add:-0.1" \
+  --knob-default right=0.5 \
+  --action-route press="toggle:tone_shaper" \
+  --fixed diode_overdrive.level=0.8 \
+  --fixed tone_shaper.body=0.55
+```
+
 The generator writes:
 
-- `effects/<generated-effect>/Effect.cpp` chain wrapper
-- `effects/<generated-effect>/Stage*.cpp` per-stage wrappers with working-buffer offsets
-- `effects/<generated-effect>/metadata.json` generated metadata
-- `effects/<generated-effect>/chain.json` the saved routing/allocation config
+- `effects/generated/<generated-effect>/Effect.cpp` generated chain wrapper
+- `effects/generated/<generated-effect>/Effect.h` generated chain header
+- `effects/generated/<generated-effect>/metadata.json` generated metadata
+- `effects/generated/<generated-effect>/chain.json` the saved routing/allocation config
+
+One hardware control can fan out to multiple stage parameters. Each route can apply one transform before the target parameter is set:
+
+- `mul`: `x * a`
+- `add`: `x + a`
+- `pow_base`: `pow(x, a)`
+- `pow_input`: `pow(a, x)`
 
 Host support for both hand-written and generated effects is compiled from `metadata.json` into `build/generated/<effect>/HostSupport.cpp` during host and QEMU builds.
 

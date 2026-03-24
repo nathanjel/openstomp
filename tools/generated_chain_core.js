@@ -1,13 +1,20 @@
 const fs = require("fs");
 const path = require("path");
 
-const { discoverEffectMetadata, effectsDir, titleCaseFromName } = require("./effect_metadata.js");
+const { discoverEffectMetadata, generatedEffectsDir, titleCaseFromName } = require("./effect_metadata.js");
 
 const maxWorkingBufferFloats = 2_400_000;
 const knobIds = ["left", "mid", "right"];
 const actionIds = [
   { key: "press", actionIdx: 0, label: "left footswitch press" },
   { key: "hold", actionIdx: 1, label: "left footswitch hold" },
+];
+const transformKinds = [
+  { id: "identity", label: "x", requiresOperand: false },
+  { id: "mul", label: "x * a", requiresOperand: true },
+  { id: "add", label: "x + a", requiresOperand: true },
+  { id: "pow_base", label: "pow(x, a)", requiresOperand: true },
+  { id: "pow_input", label: "pow(a, x)", requiresOperand: true },
 ];
 
 function fail(message) {
@@ -22,6 +29,39 @@ function ensureEffectName(name) {
 
 function stageInstanceKey(stageKey, parameterId) {
   return `${stageKey}.${parameterId}`;
+}
+
+function normalizeTransform(transform = null) {
+  const kind = transform?.kind ?? "identity";
+  const definition = transformKinds.find((entry) => entry.id === kind);
+  if (!definition) {
+    fail(`Unknown control transform "${kind}".`);
+  }
+
+  const operand = definition.requiresOperand ? Number(transform?.operand) : null;
+  if (definition.requiresOperand && !Number.isFinite(operand)) {
+    fail(`Transform "${kind}" requires a numeric operand.`);
+  }
+
+  return definition.requiresOperand ? { kind, operand } : { kind };
+}
+
+function transformSummary(transform) {
+  const normalized = normalizeTransform(transform);
+  switch (normalized.kind) {
+    case "identity":
+      return "x";
+    case "mul":
+      return `x * ${normalized.operand}`;
+    case "add":
+      return `x + ${normalized.operand}`;
+    case "pow_base":
+      return `pow(x, ${normalized.operand})`;
+    case "pow_input":
+      return `pow(${normalized.operand}, x)`;
+    default:
+      return "x";
+  }
 }
 
 function findStageMetadata(allEffects, stageName) {
@@ -91,21 +131,54 @@ function buildBufferAllocationMap(stages, bufferArgs) {
   return allocations;
 }
 
-function parseKnobTarget(target, stages) {
-  if (!target || target === "none") {
+function parseKnobRouteSpec(spec, stages) {
+  if (!spec || spec === "none") {
     return null;
   }
-  const [stageSelector, parameterId] = target.split(".");
+
+  const [targetText, transformText] = spec.split("|");
+  const [stageSelector, parameterId] = targetText.split(".");
   const stageIndex = findStageBySelector(stages, stageSelector);
   const parameter = stages[stageIndex].parameters.find((entry) => entry.id === parameterId);
   if (!parameter) {
-    fail(`Unknown knob route parameter in "${target}".`);
+    fail(`Unknown knob route parameter in "${spec}".`);
   }
-  return { stageIndex, parameterId };
+
+  let transform = { kind: "identity" };
+  if (transformText) {
+    const [kind, operandText] = transformText.split(":");
+    transform = normalizeTransform({
+      kind,
+      operand: operandText === undefined ? null : Number.parseFloat(operandText),
+    });
+  }
+
+  return { stageIndex, parameterId, transform };
 }
 
 function buildKnobRoutesFromArgs(stages, knobArgs) {
-  return knobIds.map((knobId) => parseKnobTarget(knobArgs.get(knobId) ?? "none", stages));
+  return knobIds.map((knobId) => {
+    const routeSpecs = knobArgs.get(knobId) ?? [];
+    return routeSpecs
+      .map((spec) => parseKnobRouteSpec(spec, stages))
+      .filter((route) => route !== null);
+  });
+}
+
+function buildKnobDefaultMap(knobDefaults) {
+  return new Map(
+    knobIds.map((knobId) => {
+      const rawValue = knobDefaults.get(knobId);
+      if (rawValue === undefined) {
+        return [knobId, 0.5];
+      }
+      const numeric = Number(rawValue);
+      if (!Number.isFinite(numeric)) {
+        fail(`Invalid default value for knob "${knobId}".`);
+      }
+      return [knobId, Math.min(Math.max(numeric, 0.0), 1.0)];
+    }),
+  );
 }
 
 function parseFixedTarget(target, stages) {
@@ -129,7 +202,7 @@ function buildFixedValuesFromArgs(stages, fixedArgs) {
 
 function parseActionTarget(target, stages) {
   if (!target || target === "none") {
-    return { type: "none" };
+    return null;
   }
   if (target.startsWith("toggle:")) {
     const stageSelector = target.slice("toggle:".length);
@@ -147,7 +220,12 @@ function parseActionTarget(target, stages) {
 }
 
 function buildActionRoutesFromArgs(stages, actionArgs) {
-  return actionIds.map((actionInfo) => parseActionTarget(actionArgs.get(actionInfo.key) ?? "none", stages));
+  return actionIds.map((actionInfo) => {
+    const routeSpecs = actionArgs.get(actionInfo.key) ?? [];
+    return routeSpecs
+      .map((spec) => parseActionTarget(spec, stages))
+      .filter((route) => route !== null);
+  });
 }
 
 function finalizeConfig(config) {
@@ -166,52 +244,60 @@ function finalizeConfig(config) {
       allocatedFloats,
       bufferOffset,
       fixedParameters: [],
-      initialParameters: [],
     };
     bufferOffset += allocatedFloats;
     stageConfigs.push(stageConfig);
   }
 
-  const knobRouteConfigs = config.knobRoutes.map((route) => {
-    if (route === null) {
-      return null;
-    }
-    const stage = stageConfigs[route.stageIndex];
-    const parameter = stage.parameters.find((entry) => entry.id === route.parameterId);
-    const routeKey = stageInstanceKey(stage.stageKey, parameter.id);
-    if (knobTargets.has(routeKey)) {
-      fail(`Parameter "${routeKey}" is assigned to more than one hardware knob.`);
-    }
-    knobTargets.add(routeKey);
-    return { stageIndex: route.stageIndex, parameter };
+  const knobDefaults = knobIds.map((knobId) => {
+    const rawValue = config.knobDefaults?.get(knobId);
+    return rawValue === undefined ? 0.5 : Math.min(Math.max(Number(rawValue), 0.0), 1.0);
   });
+
+  const knobRouteConfigs = config.knobRoutes.map((routes) =>
+    routes.map((route) => {
+      const stage = stageConfigs[route.stageIndex];
+      const parameter = stage.parameters.find((entry) => entry.id === route.parameterId);
+      const routeKey = stageInstanceKey(stage.stageKey, parameter.id);
+      if (knobTargets.has(routeKey)) {
+        fail(`Parameter "${routeKey}" is assigned to more than one hardware knob.`);
+      }
+      knobTargets.add(routeKey);
+      return {
+        stageIndex: route.stageIndex,
+        parameter,
+        transform: normalizeTransform(route.transform),
+      };
+    }),
+  );
 
   for (const stage of stageConfigs) {
     for (const parameter of stage.parameters) {
       const parameterKey = stageInstanceKey(stage.stageKey, parameter.id);
-      const initialValue = config.initialValues?.get(parameterKey) ?? parameter.defaultValue ?? 0.0;
       if (knobTargets.has(parameterKey)) {
-        stage.initialParameters.push({ parameter, value: initialValue });
         continue;
       }
+      const initialValue = config.initialValues?.get(parameterKey) ?? parameter.defaultValue ?? 0.0;
       const fixedValue = config.fixedValues.get(parameterKey) ?? initialValue ?? 0.0;
       stage.fixedParameters.push({ parameter, value: fixedValue });
-      stage.initialParameters.push({ parameter, value: fixedValue });
     }
   }
 
-  const actionRoutes = config.actionRoutes.map((route) => {
-    if (route.type === "none" || route.type === "toggle_bypass") {
-      return route;
-    }
-    const stage = stageConfigs[route.stageIndex];
-    const action = stage.actions.find((entry) => entry.id === route.actionId);
-    return { type: "stage_action", stageIndex: route.stageIndex, action };
-  });
+  const actionRoutes = config.actionRoutes.map((routes) =>
+    routes.map((route) => {
+      if (route.type === "toggle_bypass") {
+        return route;
+      }
+      const stage = stageConfigs[route.stageIndex];
+      const action = stage.actions.find((entry) => entry.id === route.actionId);
+      return { type: "stage_action", stageIndex: route.stageIndex, action };
+    }),
+  );
 
   return {
     name: config.name,
     stages: stageConfigs,
+    knobDefaults,
     knobRoutes: knobRouteConfigs,
     actionRoutes,
   };
@@ -231,41 +317,51 @@ function floatLiteral(value) {
   return `${fixed}f`;
 }
 
-function summarizeParameterChoice(stageMetas, choice) {
-  if (choice === null) {
+function summarizeParameterChoice(stageMetas, routes) {
+  if (!routes || routes.length === 0) {
     return "unused";
   }
-  const stage = stageMetas[choice.stageIndex];
-  const parameter = choice.parameter ?? stage.parameters.find((entry) => entry.id === choice.parameterId);
-  return `${stage.stageKey}.${parameter.id} (${parameter.label})`;
+  return routes
+    .map((route) => {
+      const stage = stageMetas[route.stageIndex];
+      const parameter = route.parameter ?? stage.parameters.find((entry) => entry.id === route.parameterId);
+      return `${stage.stageKey}.${parameter.id} (${parameter.label}, ${transformSummary(route.transform)})`;
+    })
+    .join("; ");
 }
 
-function summarizeActionChoice(stageMetas, choice) {
-  if (choice.type === "none") {
+function summarizeActionChoice(stageMetas, routes) {
+  if (!routes || routes.length === 0) {
     return "none";
   }
-  if (choice.type === "toggle_bypass") {
-    return `toggle bypass for ${stageMetas[choice.stageIndex].stageKey}`;
-  }
-  const stage = stageMetas[choice.stageIndex];
-  const action = choice.action ?? stage.actions.find((entry) => entry.id === choice.actionId);
-  return `${stage.stageKey}.${action.id} (${action.label})`;
+  return routes
+    .map((route) => {
+      if (route.type === "toggle_bypass") {
+        return `toggle bypass for ${stageMetas[route.stageIndex].stageKey}`;
+      }
+      const stage = stageMetas[route.stageIndex];
+      const action = route.action ?? stage.actions.find((entry) => entry.id === route.actionId);
+      return `${stage.stageKey}.${action.id} (${action.label})`;
+    })
+    .join("; ");
 }
 
-function generateStageWrapperSource(stage) {
-  const lines = [`#define FXPATCH_EFFECT_FACTORY_NAME ${stage.factoryName}`];
-  if ((stage.allocatedFloats ?? 0) > 0) {
-    lines.push(`#define FXPATCH_WORKING_BUFFER_OFFSET ${stage.bufferOffset}`);
-    lines.push(`#define FXPATCH_WORKING_BUFFER_SIZE ${stage.allocatedFloats}`);
+function transformExpression(inputExpression, transform) {
+  const normalized = normalizeTransform(transform);
+  switch (normalized.kind) {
+    case "identity":
+      return inputExpression;
+    case "mul":
+      return `(${inputExpression} * ${floatLiteral(normalized.operand)})`;
+    case "add":
+      return `(${inputExpression} + ${floatLiteral(normalized.operand)})`;
+    case "pow_base":
+      return `std::pow(${inputExpression}, ${floatLiteral(normalized.operand)})`;
+    case "pow_input":
+      return `std::pow(${floatLiteral(normalized.operand)}, ${inputExpression})`;
+    default:
+      return inputExpression;
   }
-  lines.push(`#include "../${stage.effectName}/Effect.cpp"`);
-  if ((stage.allocatedFloats ?? 0) > 0) {
-    lines.push("#undef FXPATCH_WORKING_BUFFER_SIZE");
-    lines.push("#undef FXPATCH_WORKING_BUFFER_OFFSET");
-  }
-  lines.push("#undef FXPATCH_EFFECT_FACTORY_NAME");
-  lines.push("");
-  return lines.join("\n");
 }
 
 function generateEffectHeader() {
@@ -281,12 +377,30 @@ Patch* FXPATCH_EFFECT_FACTORY_NAME();
 `;
 }
 
-function generateEffectSource(config) {
+function generateEffectSource(config, outputDir) {
   const lines = [];
   lines.push('#include "Effect.h"');
   lines.push("");
   lines.push("#include <array>");
+  lines.push("#include <cmath>");
   lines.push("");
+
+  for (const stage of config.stages) {
+    lines.push("#undef FXPATCH_EFFECT_FACTORY_NAME");
+    lines.push(`#define FXPATCH_EFFECT_FACTORY_NAME ${stage.factoryName}`);
+    if ((stage.allocatedFloats ?? 0) > 0) {
+      lines.push(`#define FXPATCH_WORKING_BUFFER_OFFSET ${stage.bufferOffset}`);
+      lines.push(`#define FXPATCH_WORKING_BUFFER_SIZE ${stage.allocatedFloats}`);
+    }
+    const includePath = path.relative(outputDir, path.join(stage.effectDir, "Effect.cpp")).replace(/\\/g, "/");
+    lines.push(`#include "${includePath}"`);
+    if ((stage.allocatedFloats ?? 0) > 0) {
+      lines.push("#undef FXPATCH_WORKING_BUFFER_SIZE");
+      lines.push("#undef FXPATCH_WORKING_BUFFER_OFFSET");
+    }
+    lines.push("#undef FXPATCH_EFFECT_FACTORY_NAME");
+    lines.push("");
+  }
 
   for (const stage of config.stages) {
     lines.push(`Patch* ${stage.factoryName}();`);
@@ -308,11 +422,15 @@ function generateEffectSource(config) {
   lines.push("        }");
   lines.push("");
   for (const stage of config.stages) {
-    for (const entry of stage.initialParameters) {
+    for (const entry of stage.fixedParameters) {
       lines.push(
         `        stages[${stage.stageIndex}].patch->setParamValue(${entry.parameter.paramIdx}, ${floatLiteral(entry.value)});`,
       );
     }
+  }
+  lines.push("");
+  for (let knobIndex = 0; knobIndex < knobIds.length; knobIndex += 1) {
+    lines.push(`        setParamValue(${knobIndex}, ${floatLiteral(config.knobDefaults[knobIndex] ?? 0.5)});`);
   }
   lines.push("    }");
   lines.push("");
@@ -340,14 +458,12 @@ function generateEffectSource(config) {
   lines.push("        switch (paramIdx)");
   lines.push("        {");
   for (let knobIndex = 0; knobIndex < knobIds.length; knobIndex += 1) {
-    const route = config.knobRoutes[knobIndex];
-    if (route === null) {
-      lines.push(`        case ${knobIndex}: return ParameterMetadata{ 0.0f, 1.0f, 0.0f };`);
+    const routes = config.knobRoutes[knobIndex];
+    if (routes.length === 0) {
+      lines.push(`        case ${knobIndex}: return ParameterMetadata{ 0.0f, 1.0f, ${floatLiteral(config.knobDefaults[knobIndex] ?? 0.0)} };`);
       continue;
     }
-    lines.push(
-      `        case ${knobIndex}: return stages[${route.stageIndex}].patch->getParameterMetadata(${route.parameter.paramIdx});`,
-    );
+    lines.push(`        case ${knobIndex}: return ParameterMetadata{ 0.0f, 1.0f, ${floatLiteral(config.knobDefaults[knobIndex] ?? 0.5)} };`);
   }
   lines.push("        default: return ParameterMetadata{ 0.0f, 1.0f, 0.0f };");
   lines.push("        }");
@@ -358,14 +474,18 @@ function generateEffectSource(config) {
   lines.push("        switch (paramIdx)");
   lines.push("        {");
   for (let knobIndex = 0; knobIndex < knobIds.length; knobIndex += 1) {
-    const route = config.knobRoutes[knobIndex];
-    if (route === null) {
+    const routes = config.knobRoutes[knobIndex];
+    if (routes.length === 0) {
       lines.push(`        case ${knobIndex}: break;`);
       continue;
     }
-    lines.push(
-      `        case ${knobIndex}: stages[${route.stageIndex}].patch->setParamValue(${route.parameter.paramIdx}, value); break;`,
-    );
+    lines.push(`        case ${knobIndex}:`);
+    for (const route of routes) {
+      lines.push(
+        `            stages[${route.stageIndex}].patch->setParamValue(${route.parameter.paramIdx}, ${transformExpression("value", route.transform)});`,
+      );
+    }
+    lines.push("            break;");
   }
   lines.push("        default: break;");
   lines.push("        }");
@@ -376,15 +496,18 @@ function generateEffectSource(config) {
   lines.push("        switch (actionIdx)");
   lines.push("        {");
   for (const actionInfo of actionIds) {
-    const route = config.actionRoutes[actionInfo.actionIdx];
+    const routes = config.actionRoutes[actionInfo.actionIdx];
     lines.push(`        case ${actionInfo.actionIdx}:`);
-    if (route.type === "none") {
-      lines.push("            break;");
-    } else if (route.type === "toggle_bypass") {
-      lines.push(`            stages[${route.stageIndex}].bypassed = !stages[${route.stageIndex}].bypassed;`);
+    if (routes.length === 0) {
       lines.push("            break;");
     } else {
-      lines.push(`            stages[${route.stageIndex}].patch->handleAction(${route.action.actionIdx});`);
+      for (const route of routes) {
+        if (route.type === "toggle_bypass") {
+          lines.push(`            stages[${route.stageIndex}].bypassed = !stages[${route.stageIndex}].bypassed;`);
+          continue;
+        }
+        lines.push(`            stages[${route.stageIndex}].patch->handleAction(${route.action.actionIdx});`);
+      }
       lines.push("            break;");
     }
   }
@@ -427,57 +550,53 @@ function generateEffectSource(config) {
 function buildMetadataObject(config) {
   const totalFloats = config.stages.reduce((sum, stage) => sum + (stage.allocatedFloats ?? 0), 0);
   const parameters = knobIds.map((knobId, knobIndex) => {
-    const route = config.knobRoutes[knobIndex];
-    if (route === null) {
+    const routes = config.knobRoutes[knobIndex];
+    if (routes.length === 0) {
       return {
         paramIdx: knobIndex,
-        id: "unused",
-        label: "unused",
+        id: knobId,
+        label: `${knobId} macro`,
         description: "This hardware knob is not routed in the generated chain.",
-        defaultValue: 0.0,
+        defaultValue: config.knobDefaults[knobIndex] ?? 0.0,
       };
     }
-
-    const stage = config.stages[route.stageIndex];
-    const initialParameter = stage.initialParameters.find((entry) => entry.parameter.paramIdx === route.parameter.paramIdx);
     return {
       paramIdx: knobIndex,
-      id: route.parameter.id,
-      label: route.parameter.label,
-      description: route.parameter.description,
-      defaultValue: initialParameter?.value ?? route.parameter.defaultValue ?? 0.0,
+      id: knobId,
+      label: `${knobId} macro`,
+      description: routes
+        .map((route) => {
+          const stage = config.stages[route.stageIndex];
+          return `${stage.stageKey}.${route.parameter.id} via ${transformSummary(route.transform)}`;
+        })
+        .join("; "),
+      defaultValue: config.knobDefaults[knobIndex] ?? 0.5,
     };
   });
 
   const hostPreset = {
     name: "default",
     description: "Default generated chain routing.",
-    params: knobIds.map((_, knobIndex) => parameters[knobIndex]?.defaultValue ?? null),
+    params: knobIds.map((_, knobIndex) => config.knobDefaults[knobIndex] ?? null),
     tapBpm: null,
   };
 
   const actions = actionIds.flatMap((actionInfo) => {
-    const route = config.actionRoutes[actionInfo.actionIdx];
-    if (route.type === "none") {
+    const routes = config.actionRoutes[actionInfo.actionIdx];
+    if (routes.length === 0) {
       return [];
     }
-    if (route.type === "toggle_bypass") {
-      return [{
-        actionIdx: actionInfo.actionIdx,
-        id: `toggle_${config.stages[route.stageIndex].stageKey.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}`,
-        label: `toggle ${config.stages[route.stageIndex].stageKey}`,
-        description: `Toggles the ${config.stages[route.stageIndex].stageKey} stage on and off.`,
-      }];
-    }
-    if (hostPreset.tapBpm === null && route.action.defaultTapBpm !== undefined) {
-      hostPreset.tapBpm = route.action.defaultTapBpm;
+    for (const route of routes) {
+      if (route.type === "stage_action" && hostPreset.tapBpm === null && route.action.defaultTapBpm !== undefined) {
+        hostPreset.tapBpm = route.action.defaultTapBpm;
+      }
     }
     return [{
       actionIdx: actionInfo.actionIdx,
-      id: route.action.id,
-      label: route.action.label,
-      description: route.action.description,
-      defaultTapBpm: route.action.defaultTapBpm,
+      id: actionInfo.key,
+      label: actionInfo.label,
+      description: routes.map((route) => summarizeActionChoice(config.stages, [route])).join("; "),
+      defaultTapBpm: hostPreset.tapBpm,
     }];
   });
 
@@ -506,8 +625,13 @@ function generateChainConfigJson(config) {
         bufferOffset: stage.bufferOffset,
       })),
       knobs: knobIds.reduce((result, knobId, knobIndex) => {
-        const route = config.knobRoutes[knobIndex];
-        result[knobId] = route === null ? null : `${config.stages[route.stageIndex].stageKey}.${route.parameter.id}`;
+        result[knobId] = {
+          defaultValue: config.knobDefaults[knobIndex] ?? 0.5,
+          routes: config.knobRoutes[knobIndex].map((route) => ({
+            target: `${config.stages[route.stageIndex].stageKey}.${route.parameter.id}`,
+            transform: normalizeTransform(route.transform),
+          })),
+        };
         return result;
       }, {}),
       fixedValues: config.stages.flatMap((stage) =>
@@ -517,14 +641,12 @@ function generateChainConfigJson(config) {
         })),
       ),
       actions: actionIds.reduce((result, actionInfo) => {
-        const route = config.actionRoutes[actionInfo.actionIdx];
-        if (route.type === "none") {
-          result[actionInfo.key] = null;
-        } else if (route.type === "toggle_bypass") {
-          result[actionInfo.key] = `toggle:${config.stages[route.stageIndex].stageKey}`;
-        } else {
-          result[actionInfo.key] = `${config.stages[route.stageIndex].stageKey}.${route.action.id}`;
-        }
+        result[actionInfo.key] = config.actionRoutes[actionInfo.actionIdx].map((route) => {
+          if (route.type === "toggle_bypass") {
+            return { type: "toggle_bypass", target: config.stages[route.stageIndex].stageKey };
+          }
+          return { type: "stage_action", target: `${config.stages[route.stageIndex].stageKey}.${route.action.id}` };
+        });
         return result;
       }, {}),
     },
@@ -534,7 +656,7 @@ function generateChainConfigJson(config) {
 }
 
 function writeGeneratedEffect(config, force) {
-  const effectDir = path.join(effectsDir, config.name);
+  const effectDir = path.join(generatedEffectsDir, config.name);
   if (fs.existsSync(effectDir)) {
     if (!force) {
       fail(`Effect directory already exists: ${effectDir}. Use --force to overwrite it.`);
@@ -543,13 +665,10 @@ function writeGeneratedEffect(config, force) {
   }
 
   fs.mkdirSync(effectDir, { recursive: true });
-  fs.writeFileSync(path.join(effectDir, "Effect.h"), generateEffectHeader());
-  fs.writeFileSync(path.join(effectDir, "Effect.cpp"), generateEffectSource(config));
   fs.writeFileSync(path.join(effectDir, "metadata.json"), JSON.stringify(buildMetadataObject(config), null, 2) + "\n");
   fs.writeFileSync(path.join(effectDir, "chain.json"), generateChainConfigJson(config));
-  for (const stage of config.stages) {
-    fs.writeFileSync(path.join(effectDir, stage.wrapperSourceName), generateStageWrapperSource(stage));
-  }
+  fs.writeFileSync(path.join(effectDir, "Effect.h"), generateEffectHeader());
+  fs.writeFileSync(path.join(effectDir, "Effect.cpp"), generateEffectSource(config, effectDir));
 }
 
 function printSummary(output, config) {
@@ -584,6 +703,7 @@ module.exports = {
   buildActionRoutesFromArgs,
   buildBufferAllocationMap,
   buildFixedValuesFromArgs,
+  buildKnobDefaultMap,
   buildKnobRoutesFromArgs,
   createStageInstances,
   discoverEffectMetadata,
@@ -593,5 +713,6 @@ module.exports = {
   printSummary,
   summarizeConfig,
   stageInstanceKey,
+  transformKinds,
   writeGeneratedEffect,
 };

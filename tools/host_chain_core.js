@@ -423,29 +423,54 @@ function buildGeneratedConfigFromSession(session, generatedName, promptApi) {
     }
 
     const knobRoutes = [];
+    const knobDefaults = new Map();
     const usedTargets = new Set();
     for (const knobId of chainCore.knobIds) {
-      const availableTargets = [
-        { summary: "unused", route: null },
-        ...allParameters
+      const remainingTargets = allParameters.filter(
+        (entry) => !usedTargets.has(chainCore.stageInstanceKey(stageMetas[entry.stageIndex].stageKey, entry.parameter.id)),
+      );
+      const routeCount = await promptApi.promptInt(
+        `How many routes for knob "${knobId}"`,
+        remainingTargets.length > 0 ? 1 : 0,
+        0,
+        remainingTargets.length,
+      );
+      const routes = [];
+      for (let routeIndex = 0; routeIndex < routeCount; routeIndex += 1) {
+        const availableTargets = allParameters
           .filter(
             (entry) => !usedTargets.has(chainCore.stageInstanceKey(stageMetas[entry.stageIndex].stageKey, entry.parameter.id)),
           )
           .map((entry) => ({
             summary: entry.summary,
             route: { stageIndex: entry.stageIndex, parameterId: entry.parameter.id },
-          })),
-      ];
-      const choice = await promptApi.promptChoice(
-        `Route knob "${knobId}"`,
-        availableTargets.map((entry) => entry.summary),
-        0,
-      );
-      const selectedRoute = availableTargets[choice].route;
-      knobRoutes.push(selectedRoute);
-      if (selectedRoute !== null) {
+          }));
+        const choice = await promptApi.promptChoice(
+          `Route ${knobId} target ${routeIndex + 1}`,
+          availableTargets.map((entry) => entry.summary),
+          0,
+        );
+        const selectedRoute = availableTargets[choice].route;
+        const transformIndex = await promptApi.promptChoice(
+          `Transform for ${stageMetas[selectedRoute.stageIndex].stageKey}.${selectedRoute.parameterId}`,
+          chainCore.transformKinds.map((entry) => entry.label),
+          0,
+        );
+        const transformDefinition = chainCore.transformKinds[transformIndex];
+        const transform = { kind: transformDefinition.id };
+        if (transformDefinition.requiresOperand) {
+          transform.operand = await promptApi.promptFloat(
+            `Operand for ${transformDefinition.label}`,
+            transformDefinition.id === "add" ? 0.0 : 1.0,
+            -8.0,
+            8.0,
+          );
+        }
+        routes.push({ ...selectedRoute, transform });
         usedTargets.add(chainCore.stageInstanceKey(stageMetas[selectedRoute.stageIndex].stageKey, selectedRoute.parameterId));
       }
+      knobRoutes.push(routes);
+      knobDefaults.set(knobId, await promptApi.promptFloat(`Default raw value for knob "${knobId}"`, 0.5, 0.0, 1.0));
     }
 
     const fixedValues = new Map();
@@ -460,7 +485,7 @@ function buildGeneratedConfigFromSession(session, generatedName, promptApi) {
 
     const actionRoutes = [];
     for (const actionInfo of chainCore.actionIds) {
-      const entries = [{ summary: "none", route: { type: "none" } }];
+      const entries = [];
       for (let stageIndex = 0; stageIndex < stageMetas.length; stageIndex += 1) {
         const stage = stageMetas[stageIndex];
         entries.push({
@@ -474,18 +499,29 @@ function buildGeneratedConfigFromSession(session, generatedName, promptApi) {
           });
         }
       }
-      const choice = await promptApi.promptChoice(
-        `Route ${actionInfo.label}`,
-        entries.map((entry) => entry.summary),
-        0,
-      );
-      actionRoutes.push(entries[choice].route);
+      const routeCount = await promptApi.promptInt(`How many routes for ${actionInfo.label}`, 0, 0, entries.length);
+      const routes = [];
+      const usedActionEntries = new Set();
+      for (let routeIndex = 0; routeIndex < routeCount; routeIndex += 1) {
+        const availableEntries = entries.filter((_, index) => !usedActionEntries.has(index));
+        const choice = await promptApi.promptChoice(
+          `Route ${actionInfo.label} target ${routeIndex + 1}`,
+          availableEntries.map((entry) => entry.summary),
+          0,
+        );
+        const selectedEntry = availableEntries[choice];
+        const selectedIndex = entries.indexOf(selectedEntry);
+        usedActionEntries.add(selectedIndex);
+        routes.push(selectedEntry.route);
+      }
+      actionRoutes.push(routes);
     }
 
     return chainCore.finalizeConfig({
       name: generatedName,
       stages: stageMetas,
       bufferAllocations,
+      knobDefaults,
       knobRoutes,
       fixedValues,
       initialValues: effectiveValues,

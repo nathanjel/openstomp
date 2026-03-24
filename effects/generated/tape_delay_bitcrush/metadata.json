@@ -1,0 +1,59 @@
+{
+  "displayName": "Tape Delay Bitcrush",
+  "workingBuffer": {
+    "minFloats": 144008,
+    "defaultFloats": 144008,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "left",
+      "label": "left macro",
+      "description": "tape_delay.feedback via x",
+      "defaultValue": 0.5
+    },
+    {
+      "paramIdx": 1,
+      "id": "mid",
+      "label": "mid macro",
+      "description": "tape_delay.saturation via x",
+      "defaultValue": 0.5
+    },
+    {
+      "paramIdx": 2,
+      "id": "right",
+      "label": "right macro",
+      "description": "bitcrush.amount via x",
+      "defaultValue": 0.5
+    }
+  ],
+  "actions": [
+    {
+      "actionIdx": 0,
+      "id": "press",
+      "label": "left footswitch press",
+      "description": "tape_delay.tap_tempo (tap tempo)",
+      "defaultTapBpm": 120
+    },
+    {
+      "actionIdx": 1,
+      "id": "hold",
+      "label": "left footswitch hold",
+      "description": "toggle bypass for bitcrush",
+      "defaultTapBpm": 120
+    }
+  ],
+  "hostPresets": [
+    {
+      "name": "default",
+      "description": "Default generated chain routing.",
+      "params": [
+        0.5,
+        0.5,
+        0.5
+      ],
+      "tapBpm": 120
+    }
+  ]
+}

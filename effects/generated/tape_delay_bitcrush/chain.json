@@ -1,0 +1,74 @@
+{
+  "name": "tape_delay_bitcrush",
+  "stages": [
+    {
+      "name": "tape_delay",
+      "effectName": "tape_delay",
+      "stageKey": "tape_delay",
+      "allocatedFloats": 144008,
+      "bufferOffset": 0
+    },
+    {
+      "name": "bitcrush",
+      "effectName": "bitcrush",
+      "stageKey": "bitcrush",
+      "allocatedFloats": 0,
+      "bufferOffset": 144008
+    }
+  ],
+  "knobs": {
+    "left": {
+      "defaultValue": 0.5,
+      "routes": [
+        {
+          "target": "tape_delay.feedback",
+          "transform": {
+            "kind": "identity"
+          }
+        }
+      ]
+    },
+    "mid": {
+      "defaultValue": 0.5,
+      "routes": [
+        {
+          "target": "tape_delay.saturation",
+          "transform": {
+            "kind": "identity"
+          }
+        }
+      ]
+    },
+    "right": {
+      "defaultValue": 0.5,
+      "routes": [
+        {
+          "target": "bitcrush.amount",
+          "transform": {
+            "kind": "identity"
+          }
+        }
+      ]
+    }
+  },
+  "fixedValues": [
+    {
+      "target": "tape_delay.mix",
+      "value": 0.38
+    }
+  ],
+  "actions": {
+    "press": [
+      {
+        "type": "stage_action",
+        "target": "tape_delay.tap_tempo"
+      }
+    ],
+    "hold": [
+      {
+        "type": "toggle_bypass",
+        "target": "bitcrush"
+      }
+    ]
+  }
+}

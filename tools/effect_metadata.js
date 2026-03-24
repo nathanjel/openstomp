@@ -2,8 +2,44 @@ const fs = require("fs");
 const path = require("path");
 
 const rootDir = path.resolve(__dirname, "..");
-const effectsDir = path.join(rootDir, "effects");
+const effectsRootDir = path.join(rootDir, "effects");
+const handmadeEffectsDir = path.join(effectsRootDir, "handmade");
+const generatedEffectsDir = path.join(effectsRootDir, "generated");
 const paramCount = 3;
+
+function listEffectDirectories() {
+  if (!fs.existsSync(effectsRootDir)) {
+    return [];
+  }
+
+  return fs
+    .readdirSync(effectsRootDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .flatMap((groupEntry) => {
+      const groupDir = path.join(effectsRootDir, groupEntry.name);
+      return fs
+        .readdirSync(groupDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => ({
+          groupName: groupEntry.name,
+          effectName: entry.name,
+          effectDir: path.join(groupDir, entry.name),
+        }));
+    });
+}
+
+function resolveEffectDirectory(effectName) {
+  const matches = listEffectDirectories().filter((entry) => entry.effectName === effectName);
+  if (matches.length === 0) {
+    return null;
+  }
+  if (matches.length > 1) {
+    throw new Error(
+      `Effect name "${effectName}" is ambiguous. Matches: ${matches.map((entry) => path.relative(rootDir, entry.effectDir)).join(", ")}`,
+    );
+  }
+  return matches[0];
+}
 
 function titleCaseFromName(name) {
   return name
@@ -64,7 +100,11 @@ function parseLegacyHostSupport(hostSupportPath) {
 }
 
 function buildMetadataFromLegacy(effectName) {
-  const effectDir = path.join(effectsDir, effectName);
+  const location = resolveEffectDirectory(effectName);
+  if (!location) {
+    return null;
+  }
+  const effectDir = location.effectDir;
   const compose = readJsonIfExists(path.join(effectDir, "compose.json"));
   const chain = readJsonIfExists(path.join(effectDir, "chain.json"));
   const hostSupport = parseLegacyHostSupport(path.join(effectDir, "HostSupport.cpp"));
@@ -174,33 +214,42 @@ function normalizeMetadata(effectName, metadata) {
 }
 
 function loadEffectMetadata(effectName) {
-  const metadataPath = path.join(effectsDir, effectName, "metadata.json");
+  const location = resolveEffectDirectory(effectName);
+  if (!location) {
+    throw new Error(`Missing effect directory for effect "${effectName}".`);
+  }
+  const metadataPath = path.join(location.effectDir, "metadata.json");
   const metadata = readJsonIfExists(metadataPath) ?? buildMetadataFromLegacy(effectName);
   if (!metadata) {
     throw new Error(`Missing metadata for effect "${effectName}".`);
   }
-  return normalizeMetadata(effectName, metadata);
+  return {
+    ...normalizeMetadata(effectName, metadata),
+    groupName: location.groupName,
+    effectDir: location.effectDir,
+    relativeEffectDir: path.relative(rootDir, location.effectDir),
+  };
 }
 
 function discoverEffectMetadata() {
-  return fs
-    .readdirSync(effectsDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .filter((effectName) => {
-      const effectDir = path.join(effectsDir, effectName);
+  return listEffectDirectories()
+    .filter(({ effectDir }) => {
       return fs.existsSync(path.join(effectDir, "metadata.json")) ||
         fs.existsSync(path.join(effectDir, "compose.json")) ||
         fs.existsSync(path.join(effectDir, "chain.json"));
     })
-    .map((effectName) => loadEffectMetadata(effectName))
+    .map(({ effectName }) => loadEffectMetadata(effectName))
     .sort((left, right) => left.effectName.localeCompare(right.effectName));
 }
 
 module.exports = {
   discoverEffectMetadata,
-  effectsDir,
+  effectsRootDir,
+  generatedEffectsDir,
+  handmadeEffectsDir,
+  listEffectDirectories,
   loadEffectMetadata,
+  resolveEffectDirectory,
   rootDir,
   titleCaseFromName,
 };
