@@ -1,0 +1,30 @@
+{
+  "name": "tape_delay_bitcrush",
+  "stages": [
+    {
+      "name": "tape_delay",
+      "allocatedFloats": 144008,
+      "bufferOffset": 0
+    },
+    {
+      "name": "bitcrush",
+      "allocatedFloats": 0,
+      "bufferOffset": 144008
+    }
+  ],
+  "knobs": {
+    "left": "tape_delay.feedback",
+    "mid": "tape_delay.saturation",
+    "right": "bitcrush.amount"
+  },
+  "fixedValues": [
+    {
+      "target": "tape_delay.mix",
+      "value": 0.38
+    }
+  ],
+  "actions": {
+    "press": "tape_delay.tap_tempo",
+    "hold": "toggle:bitcrush"
+  }
+}

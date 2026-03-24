@@ -1,0 +1,32 @@
+{
+  "displayName": "Smart Noise Gate",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "sensitivity",
+      "label": "sensitivity",
+      "description": "Offset above the learned startup noise floor.",
+      "defaultValue": 0.5
+    },
+    {
+      "paramIdx": 1,
+      "id": "release",
+      "label": "release",
+      "description": "How quickly the gate closes after signal falls.",
+      "defaultValue": 0.45
+    },
+    {
+      "paramIdx": 2,
+      "id": "depth",
+      "label": "depth",
+      "description": "How strongly the closed gate attenuates the signal.",
+      "defaultValue": 0.82
+    }
+  ],
+  "actions": []
+}

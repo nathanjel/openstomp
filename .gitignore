@@ -1,2 +1,5 @@
-
-build*/
+build/
+test/clean/*.wav
+test/outputs/*.wav
+test/inputs/*.wav
+test/inputs/user/*.wav

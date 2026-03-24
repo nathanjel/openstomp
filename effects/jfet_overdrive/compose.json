@@ -1,0 +1,32 @@
+{
+  "displayName": "JFET Overdrive",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "drive",
+      "label": "drive",
+      "description": "Input gain into the JFET-style soft saturation stage.",
+      "defaultValue": 0.4
+    },
+    {
+      "paramIdx": 1,
+      "id": "tone",
+      "label": "tone",
+      "description": "Brightness and smoothing after saturation.",
+      "defaultValue": 0.52
+    },
+    {
+      "paramIdx": 2,
+      "id": "level",
+      "label": "level",
+      "description": "Output level after saturation.",
+      "defaultValue": 0.7
+    }
+  ],
+  "actions": []
+}

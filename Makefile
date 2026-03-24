@@ -1,30 +1,71 @@
 TOOLCHAIN ?= arm-none-eabi-
 CUSTOM_COMPILER_OPTIONS ?=
 PATCH_LOAD_ADDR ?= 0x80000000
-PATCH_NAME ?= patch
+AVAILABLE_EFFECTS := $(sort $(patsubst effects/%/,%,$(wildcard effects/*/)))
+EFFECT ?= $(firstword $(AVAILABLE_EFFECTS))
+EFFECTS ?= $(EFFECT)
+PATCH_NAME ?= $(EFFECT)
+
+ifeq ($(strip $(AVAILABLE_EFFECTS)),)
+$(error No effects found under effects/)
+endif
+
+EFFECT_CPP := effects/$(EFFECT)/Effect.cpp
+EFFECT_HEADER := effects/$(EFFECT)/Effect.h
+HOST_EFFECT_SUPPORT_CPP := effects/$(EFFECT)/HostSupport.cpp
+EFFECT_LOCAL_CPP := $(filter-out $(EFFECT_CPP) $(HOST_EFFECT_SUPPORT_CPP),$(wildcard effects/$(EFFECT)/*.cpp))
+
+ifeq ($(wildcard $(EFFECT_CPP)),)
+$(error Unknown EFFECT '$(EFFECT)'. Available effects: $(AVAILABLE_EFFECTS))
+endif
+
+ifeq ($(wildcard $(HOST_EFFECT_SUPPORT_CPP)),)
+$(error Missing host support file for EFFECT '$(EFFECT)'. Expected $(HOST_EFFECT_SUPPORT_CPP))
+endif
 
 CC = $(TOOLCHAIN)gcc
 CXX = $(TOOLCHAIN)g++
 AS = $(TOOLCHAIN)gcc
 LD = $(CXX)
 OBJCOPY = $(TOOLCHAIN)objcopy
+HOST_CXX ?= g++
+HOST_MPG123_CFLAGS := $(shell pkg-config --cflags libmpg123 2>/dev/null || pkg-config --cflags mpg123 2>/dev/null)
+HOST_MPG123_LIBS := $(shell pkg-config --libs libmpg123 2>/dev/null || pkg-config --libs mpg123 2>/dev/null)
 
-BUILD_DIR := build
+BUILD_ROOT := build
+DEVICE_BUILD_ROOT := $(BUILD_ROOT)/device
+BUILD_DIR := $(DEVICE_BUILD_ROOT)/$(EFFECT)
+HOST_BUILD_ROOT := $(BUILD_ROOT)/host
+HOST_BUILD_DIR := $(HOST_BUILD_ROOT)/$(EFFECT)
+QEMU_BUILD_ROOT := $(BUILD_ROOT)/qemu
+ARM_BENCH_BUILD_ROOT := $(QEMU_BUILD_ROOT)/bench
+ARM_BENCH_BUILD_DIR := $(ARM_BENCH_BUILD_ROOT)/$(EFFECT)
+QEMU_SMOKE_BUILD_DIR := $(QEMU_BUILD_ROOT)/smoke
 
 COMMON_FLAGS := -Wall -Wextra -Werror -fno-builtin -fno-common -ffunction-sections -fdata-sections \
                 -fsingle-precision-constant -g -mfloat-abi=hard -mthumb \
                 -fstack-usage -specs=nano.specs -Wdouble-promotion -mcpu=cortex-m7 -mfpu=fpv5-sp-d16 \
                 -mfp16-format=ieee -O3 -DNDEBUG
 
-CFLAGS := $(COMMON_FLAGS) -std=c11 $(CUSTOM_COMPILER_OPTIONS)
-CXXFLAGS := $(COMMON_FLAGS) -std=c++20 -includecstdint -felide-constructors -Wno-psabi -fno-exceptions -fno-rtti $(CUSTOM_COMPILER_OPTIONS)
+EFFECT_SELECTION_FLAGS := -DFXPATCH_SELECTED_EFFECT_HEADER=\"$(EFFECT_HEADER)\"
 
-INCLUDES :=
+CFLAGS := $(COMMON_FLAGS) -std=c11 $(CUSTOM_COMPILER_OPTIONS)
+CXXFLAGS := $(COMMON_FLAGS) -std=c++20 -includecstdint -felide-constructors -Wno-psabi -fno-exceptions -fno-rtti $(EFFECT_SELECTION_FLAGS) $(CUSTOM_COMPILER_OPTIONS)
+HOST_CXXFLAGS := -Wall -Wextra -Werror -O2 -g -std=c++20 -fno-rtti $(EFFECT_SELECTION_FLAGS) $(HOST_MPG123_CFLAGS)
+
+INCLUDES := -I. -Isource -Iinternal
 
 SRC_C := $(wildcard internal/*.c)
 SRC_CPP := $(wildcard source/*.cpp)
 SRC_CPP += $(wildcard internal/*.cpp)
+SRC_CPP += $(EFFECT_CPP)
+SRC_CPP += $(EFFECT_LOCAL_CPP)
 OBJ := $(patsubst %.c,$(BUILD_DIR)/%.o,$(SRC_C)) $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(SRC_CPP))
+HOST_SRC_CPP := tools/host_runner.cpp $(wildcard source/*.cpp) $(EFFECT_CPP) $(EFFECT_LOCAL_CPP) $(HOST_EFFECT_SUPPORT_CPP)
+HOST_OBJ := $(patsubst %.cpp,$(HOST_BUILD_DIR)/%.o,$(HOST_SRC_CPP))
+ARM_BENCH_SRC_C := tools/arm_benchmark_startup.c
+ARM_BENCH_SRC_CPP := tools/arm_benchmark.cpp $(wildcard source/*.cpp) $(EFFECT_CPP) $(EFFECT_LOCAL_CPP) $(HOST_EFFECT_SUPPORT_CPP)
+ARM_BENCH_OBJ := $(patsubst %.c,$(ARM_BENCH_BUILD_DIR)/%.o,$(ARM_BENCH_SRC_C)) $(patsubst %.cpp,$(ARM_BENCH_BUILD_DIR)/%.o,$(ARM_BENCH_SRC_CPP))
 
 LDFLAGS = -nostartfiles --specs=nosys.specs -Wl,-gc-sections -T internal/patch_imx.ld \
            -Wl,--defsym=PATCH_LOAD_ADDR=$(PATCH_LOAD_ADDR) -Wl,--defsym=end=__patch_bss_end
@@ -49,8 +90,68 @@ endif
 
 PATCH_ELF := $(BUILD_DIR)/$(PATCH_NAME).elf
 PATCH_BIN := $(BUILD_DIR)/$(PATCH_NAME)_$(PATCH_TIMESTAMP).endl
+HOST_BIN := $(HOST_BUILD_DIR)/fxpatch-host
+ARM_BENCH_ELF := $(ARM_BENCH_BUILD_DIR)/fxpatch-arm-bench.elf
+QEMU_SMOKE_ELF := $(QEMU_SMOKE_BUILD_DIR)/qemu-smoke.elf
 
+ifneq ($(words $(EFFECTS)),1)
+all: $(foreach effect,$(EFFECTS),build-$(effect))
+else
 all: $(PATCH_BIN)
+endif
+
+build-%:
+	$(MAKE) EFFECT=$* EFFECTS=$* PATCH_NAME=$* TOOLCHAIN=$(TOOLCHAIN) CUSTOM_COMPILER_OPTIONS='$(CUSTOM_COMPILER_OPTIONS)' PATCH_LOAD_ADDR=$(PATCH_LOAD_ADDR) all
+
+host: $(HOST_BIN)
+
+host-build-%:
+	$(MAKE) EFFECT=$* EFFECTS=$* host
+
+host-all:
+	@for effect in $(AVAILABLE_EFFECTS); do $(MAKE) EFFECT=$$effect EFFECTS=$$effect host || exit $$?; done
+
+arm-bench: $(ARM_BENCH_ELF)
+
+qemu-bench: $(ARM_BENCH_ELF)
+	@status=0; \
+	timeout 90s qemu-system-arm -M mps2-an500 -cpu cortex-m7 -nographic -monitor none -serial stdio \
+		-icount shift=0,sleep=off -semihosting-config enable=on,target=native -kernel $(ARM_BENCH_ELF) || status=$$?; \
+		test $$status -eq 0 -o $$status -eq 1
+
+qemu-smoke-build: $(QEMU_SMOKE_ELF)
+
+qemu-smoke: $(QEMU_SMOKE_ELF)
+	@status=0; \
+	timeout 15s qemu-system-arm -M mps2-an500 -cpu cortex-m7 -nographic -monitor none -serial stdio \
+		-semihosting-config enable=on,target=native -kernel $(QEMU_SMOKE_ELF) || status=$$?; \
+	test $$status -eq 0 -o $$status -eq 1
+
+demo:
+	PATTERN="$(PATTERN)" PRESET="$(PRESET)" ./tools/render_demo.sh $(EFFECT)
+
+demos:
+	for pattern in mixed notes beats; do PATTERN="$$pattern" PRESET="$(PRESET)" ./tools/render_demo.sh $(EFFECT); done
+
+list-effects:
+	@printf '%s\n' $(AVAILABLE_EFFECTS)
+
+help:
+	@echo "Available effects: $(AVAILABLE_EFFECTS)"
+	@echo "Build one effect: make EFFECT=<name> TOOLCHAIN=<prefix>"
+	@echo "Build multiple effects: make EFFECTS=\"$(AVAILABLE_EFFECTS)\" TOOLCHAIN=<prefix>"
+	@echo "Build host runner: make host EFFECT=<name>"
+	@echo "Build all host runners: make host-all"
+	@echo "Build ARM benchmark: make arm-bench EFFECT=<name>"
+	@echo "Run Cortex-M7 QEMU benchmark: make qemu-bench EFFECT=<name>"
+	@echo "Build QEMU smoke test: make qemu-smoke-build"
+	@echo "Run QEMU smoke test: make qemu-smoke"
+	@echo "Render demo audio: make demo EFFECT=<name> PATTERN=<mixed|notes|beats> PRESET=<optional>"
+	@echo "Render all demo patterns: make demos EFFECT=<name> PRESET=<optional>"
+	@echo "Device artifacts: build/device/<effect>/"
+	@echo "Host artifacts: build/host/<effect>/"
+	@echo "QEMU artifacts: build/qemu/"
+	@echo "Test audio: test/clean/, test/outputs/, test/inputs/user/"
 
 $(BUILD_DIR)/%.o: %.c | $(BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
@@ -60,20 +161,52 @@ $(BUILD_DIR)/%.o: %.cpp | $(BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
 
+$(HOST_BUILD_DIR)/%.o: %.cpp | $(HOST_BUILD_DIR)
+	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
+	$(HOST_CXX) $(HOST_CXXFLAGS) $(INCLUDES) -c $< -o $@
+
+$(ARM_BENCH_BUILD_DIR)/%.o: %.c | $(ARM_BENCH_BUILD_DIR)
+	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
+	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
+
+$(ARM_BENCH_BUILD_DIR)/%.o: %.cpp | $(ARM_BENCH_BUILD_DIR)
+	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
+
 $(PATCH_ELF): $(OBJ) internal/patch_imx.ld | $(BUILD_DIR)
 	$(LD) $(CXXFLAGS) $(OBJ) -o $@ $(LDFLAGS) $(LIBS)
 
 $(PATCH_BIN): $(PATCH_ELF) | $(BUILD_DIR)
 	$(OBJCOPY) -O binary $< $@
 
+$(HOST_BIN): $(HOST_OBJ) | $(HOST_BUILD_DIR)
+	$(HOST_CXX) $(HOST_CXXFLAGS) $(HOST_OBJ) -o $@ $(HOST_MPG123_LIBS)
+
+$(ARM_BENCH_ELF): $(ARM_BENCH_OBJ) tools/arm_benchmark.ld | $(ARM_BENCH_BUILD_DIR)
+	$(LD) $(CXXFLAGS) $(ARM_BENCH_OBJ) -o $@ -nostartfiles --specs=nosys.specs -T tools/arm_benchmark.ld $(LIBS)
+
+$(QEMU_SMOKE_ELF): tools/qemu_smoke.cpp tools/qemu_smoke_startup.c tools/qemu_smoke.ld | $(QEMU_SMOKE_BUILD_DIR)
+	$(CC) $(CFLAGS) $(INCLUDES) -c tools/qemu_smoke_startup.c -o $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke_startup.o
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -c tools/qemu_smoke.cpp -o $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke.o
+	$(LD) $(CXXFLAGS) $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke_startup.o $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke.o -o $@ -nostartfiles --specs=nosys.specs -T tools/qemu_smoke.ld -Wl,--start-group -lc -lm -lgcc -Wl,--end-group
+
 $(BUILD_DIR):
 	@$(MKDIR) $(call FIX_PATH,$(BUILD_DIR)) 2>$(NULL_DEVICE) || exit 0
 
+$(HOST_BUILD_DIR):
+	@$(MKDIR) $(call FIX_PATH,$(HOST_BUILD_DIR)) 2>$(NULL_DEVICE) || exit 0
+
+$(ARM_BENCH_BUILD_DIR):
+	@$(MKDIR) $(call FIX_PATH,$(ARM_BENCH_BUILD_DIR)) 2>$(NULL_DEVICE) || exit 0
+
+$(QEMU_SMOKE_BUILD_DIR):
+	@$(MKDIR) $(call FIX_PATH,$(QEMU_SMOKE_BUILD_DIR)) 2>$(NULL_DEVICE) || exit 0
+
 clean:
 ifeq ($(OS),Windows_NT)
-	@if exist $(BUILD_DIR) $(RM) $(BUILD_DIR)
+	@if exist $(BUILD_ROOT) $(RM) $(BUILD_ROOT)
 else
-	$(RM) $(BUILD_DIR)
+	$(RM) $(BUILD_ROOT)
 endif
 
-.PHONY: all clean
+.PHONY: all arm-bench build-% clean demo demos help host host-all host-build-% list-effects qemu-bench qemu-smoke qemu-smoke-build

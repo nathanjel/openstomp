@@ -1,0 +1,32 @@
+{
+  "displayName": "Tone Shaper",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "tone",
+      "label": "tone",
+      "description": "High-frequency contour from dark speaker-like rolloff to open top end.",
+      "defaultValue": 0.42
+    },
+    {
+      "paramIdx": 1,
+      "id": "body",
+      "label": "body",
+      "description": "Low-mid weight after the tone shaping stage.",
+      "defaultValue": 0.58
+    },
+    {
+      "paramIdx": 2,
+      "id": "level",
+      "label": "level",
+      "description": "Output level after shaping.",
+      "defaultValue": 0.78
+    }
+  ],
+  "actions": []
+}

@@ -1,0 +1,32 @@
+{
+  "displayName": "Flanger",
+  "workingBuffer": {
+    "minFloats": 2048,
+    "defaultFloats": 4096,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "amount",
+      "label": "amount",
+      "description": "Sweep depth and feedback feel of the flanger.",
+      "defaultValue": 0.58
+    },
+    {
+      "paramIdx": 1,
+      "id": "speed",
+      "label": "speed",
+      "description": "LFO rate from slow sweep to rapid flange.",
+      "defaultValue": 0.34
+    },
+    {
+      "paramIdx": 2,
+      "id": "mix",
+      "label": "mix",
+      "description": "Dry and delayed signal blend.",
+      "defaultValue": 0.52
+    }
+  ],
+  "actions": []
+}

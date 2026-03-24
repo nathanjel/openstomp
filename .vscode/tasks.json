@@ -25,7 +25,7 @@
             "label": "build & deploy",
             "type": "shell",
             // edit the path to your mounted Endless device 
-            "command": "rm -f build/*.bin && make TOOLCHAIN=/usr/bin/arm-none-eabi- && cp build/*.bin /media/wojtek/ENDLESS/",
+            "command": "rm -f build/device/*/*.endl && make TOOLCHAIN=/usr/bin/arm-none-eabi- && cp build/device/*/*.endl /media/wojtek/ENDLESS/",
             "problemMatcher": [
                 "$gcc"
             ],

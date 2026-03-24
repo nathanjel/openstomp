@@ -1,0 +1,10 @@
+{
+  "displayName": "Passthrough",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [],
+  "actions": []
+}

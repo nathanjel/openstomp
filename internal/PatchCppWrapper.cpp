@@ -75,9 +75,12 @@ extern "C"
     void patch_agent_get_param_unit(const PatchEnv* /* env */,
                                     int /* idx */,
                                     char* out,
-                                    size_t /* bufferSize */)
+                                    size_t bufferSize)
     {
-        out[0] = '\0';
+        if (bufferSize > 0)
+        {
+            out[0] = '\0';
+        }
     }
 
     int patch_agent_get_state_idx(const PatchEnv* /* env */)
