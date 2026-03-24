@@ -26,17 +26,17 @@
     },
     {
       "paramIdx": 1,
-      "id": "tone",
-      "label": "tone",
-      "description": "Post-convolution brightness from darker cab smoothing to a more open response.",
-      "defaultValue": 0.58
+      "id": "level",
+      "label": "level",
+      "description": "Wet convolution gain after automatic IR headroom compensation.",
+      "defaultValue": 0.82
     },
     {
       "paramIdx": 2,
       "id": "mix",
       "label": "mix",
       "description": "Dry and wet balance after the IR filter.",
-      "defaultValue": 1.0
+      "defaultValue": 0.85
     }
   ],
   "actions": [
@@ -53,8 +53,8 @@
       "description": "Use the first compiled IR with a full wet blend.",
       "params": [
         0.0,
-        0.52,
-        1.0
+        0.82,
+        0.85
       ],
       "tapBpm": null
     },
@@ -63,8 +63,8 @@
       "description": "Bias toward the middle of the compiled IR set.",
       "params": [
         0.45,
-        0.58,
-        1.0
+        0.82,
+        0.85
       ],
       "tapBpm": null
     },
@@ -73,8 +73,8 @@
       "description": "Bias toward the last compiled IR with a slightly brighter tone.",
       "params": [
         0.95,
-        0.66,
-        1.0
+        0.90,
+        0.85
       ],
       "tapBpm": null
     }

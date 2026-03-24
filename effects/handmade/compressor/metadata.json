@@ -1,0 +1,64 @@
+{
+  "displayName": "Compressor",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "sustain",
+      "label": "sustain",
+      "description": "Amount of pedal-style squish and makeup gain.",
+      "defaultValue": 0.52
+    },
+    {
+      "paramIdx": 1,
+      "id": "attack",
+      "label": "attack",
+      "description": "How much pick attack gets through before compression clamps down.",
+      "defaultValue": 0.32
+    },
+    {
+      "paramIdx": 2,
+      "id": "level",
+      "label": "level",
+      "description": "Overall output level after compression.",
+      "defaultValue": 0.74
+    }
+  ],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "squash",
+      "description": "Classic pedal squeeze with fast clamp and strong sustain.",
+      "params": [
+        0.72,
+        0.18,
+        0.68
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "pick",
+      "description": "Keeps more attack while still evening out the notes.",
+      "params": [
+        0.48,
+        0.54,
+        0.76
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "country",
+      "description": "Bright, snappy compression with extra sustain.",
+      "params": [
+        0.62,
+        0.34,
+        0.80
+      ],
+      "tapBpm": null
+    }
+  ]
+}

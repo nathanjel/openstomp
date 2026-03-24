@@ -40,11 +40,6 @@ namespace
 constexpr size_t kEffectWorkingBufferOffset = FXPATCH_WORKING_BUFFER_OFFSET;
 constexpr size_t kEffectWorkingBufferSize = FXPATCH_WORKING_BUFFER_SIZE;
 
-float makeToneCutoff(float toneAmount)
-{
-    return 1500.0f + 16500.0f * std::pow(toneAmount, 1.7f);
-}
-
 size_t resolveIrIndex(float selectionAmount, size_t irCount)
 {
     if (irCount <= 1)
@@ -54,6 +49,22 @@ size_t resolveIrIndex(float selectionAmount, size_t irCount)
 
     auto scaled = std::clamp(selectionAmount, 0.0f, 1.0f) * static_cast<float>(irCount - 1);
     return static_cast<size_t>(std::lround(scaled));
+}
+
+float computeImpulseCompensation(std::span<const float> taps)
+{
+    float absoluteSum = 0.0f;
+    for (auto tap : taps)
+    {
+        absoluteSum += std::fabs(tap);
+    }
+
+    if (absoluteSum <= 1.0e-6f)
+    {
+        return 1.0f;
+    }
+
+    return std::min(1.0f, 0.92f / absoluteSum);
 }
 }
 
@@ -91,7 +102,6 @@ class IrConvolverEffect : public fxdsp::EffectBase
         rightChannel.convolver.attachHistory(effectBuffer.subspan(maxTapCount, maxTapCount));
         ready = true;
         applySelectedIr(true);
-        updateTone();
     }
 
     void processAudio(std::span<float> audioBufferLeft, std::span<float> audioBufferRight) override
@@ -117,9 +127,9 @@ class IrConvolverEffect : public fxdsp::EffectBase
         case 0:
             return ParameterMetadata{ 0.0f, 1.0f, 0.0f };
         case 1:
-            return ParameterMetadata{ 0.0f, 1.0f, 0.58f };
+            return ParameterMetadata{ 0.0f, 1.0f, 0.82f };
         case 2:
-            return ParameterMetadata{ 0.0f, 1.0f, 1.0f };
+            return ParameterMetadata{ 0.0f, 1.0f, 0.85f };
         default:
             return ParameterMetadata{ 0.0f, 1.0f, 0.0f };
         }
@@ -135,8 +145,7 @@ class IrConvolverEffect : public fxdsp::EffectBase
             applySelectedIr(false);
             break;
         case 1:
-            toneAmount = clampedValue;
-            updateTone();
+            wetLevel = 0.20f + 1.80f * clampedValue;
             break;
         case 2:
             wetMix = clampedValue;
@@ -170,26 +179,13 @@ class IrConvolverEffect : public fxdsp::EffectBase
     struct ChannelState
     {
         fxdsp::DynamicConvolver convolver;
-        fxdsp::OnePoleLowpass toneA;
-        fxdsp::OnePoleLowpass toneB;
         fxdsp::DcBlocker dcBlocker;
     };
 
     static void resetChannel(ChannelState& channel)
     {
         channel.convolver.reset();
-        channel.toneA.reset();
-        channel.toneB.reset();
         channel.dcBlocker.reset();
-    }
-
-    void updateTone()
-    {
-        auto cutoffHz = makeToneCutoff(toneAmount);
-        leftChannel.toneA.setCutoffHz(cutoffHz);
-        leftChannel.toneB.setCutoffHz(cutoffHz * 0.78f);
-        rightChannel.toneA.setCutoffHz(cutoffHz);
-        rightChannel.toneB.setCutoffHz(cutoffHz * 0.78f);
     }
 
     void applySelectedIr(bool resetHistory)
@@ -214,16 +210,15 @@ class IrConvolverEffect : public fxdsp::EffectBase
             taps = taps.first(maxTapCount);
         }
 
+        impulseCompensation = computeImpulseCompensation(taps);
         leftChannel.convolver.setImpulseResponse(taps);
         rightChannel.convolver.setImpulseResponse(taps);
     }
 
     float processSample(float input, ChannelState& channel)
     {
-        const auto wet = channel.convolver.process(input);
-        const auto darkA = channel.toneA.process(wet);
-        const auto darkB = channel.toneB.process(darkA);
-        const auto shaped = channel.dcBlocker.process(darkB);
+        const auto wet = channel.dcBlocker.process(channel.convolver.process(input));
+        const auto shaped = wetLevel * impulseCompensation * wet;
         const auto output = (1.0f - wetMix) * input + wetMix * shaped;
         return fxdsp::clampAudio(output);
     }
@@ -232,8 +227,9 @@ class IrConvolverEffect : public fxdsp::EffectBase
     ChannelState leftChannel;
     ChannelState rightChannel;
     float irSelectionAmount = 0.0f;
-    float toneAmount = 0.58f;
-    float wetMix = 1.0f;
+    float wetLevel = 1.676f;
+    float wetMix = 0.85f;
+    float impulseCompensation = 1.0f;
     size_t currentIrIndex = 0;
     size_t maxTapCount = 0;
     bool ready = false;

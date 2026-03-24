@@ -7,7 +7,7 @@ const { stdin: input, stdout: output } = require("process");
 
 const hostChain = require("./host_chain_core.js");
 const irLibrary = require("./ir_library_core.js");
-const { summarizeConfig } = require("./generated_chain_core.js");
+const { summarizeConfig, knobIds, actionIds, transformKinds } = require("./generated_chain_core.js");
 
 const isTtyUi = Boolean(input.isTTY && output.isTTY);
 
@@ -19,6 +19,44 @@ const colors = {
   green: "\x1b[32m",
   red: "\x1b[31m",
 };
+
+const commandNames = [
+  "help",
+  "show",
+  "show-mapping",
+  "files",
+  "effects",
+  "ir-files",
+  "ir-sets",
+  "ir-set",
+  "presets",
+  "input",
+  "output",
+  "add",
+  "insert",
+  "remove",
+  "move",
+  "preset",
+  "tap",
+  "stage-ir-set",
+  "knob-default",
+  "map-knob",
+  "unmap-knob",
+  "clear-knob",
+  "map-action",
+  "unmap-action",
+  "clear-action",
+  "param",
+  "reset-param",
+  "build",
+  "render",
+  "generate",
+  "save",
+  "load",
+  "clear",
+  "quit",
+  "exit",
+];
 
 function bold(value) {
   return isTtyUi ? `${colors.bold}${value}${colors.reset}` : value;
@@ -36,6 +74,293 @@ function clearScreen() {
 
 function fail(message) {
   throw new Error(message);
+}
+
+function uniqueSorted(values) {
+  return [...new Set(values)].sort();
+}
+
+function stageNumbers(session, includeInsertionSlot = false) {
+  const maximum = includeInsertionSlot ? session.stages.length + 1 : session.stages.length;
+  return Array.from({ length: maximum }, (_, index) => String(index + 1));
+}
+
+function effectParameterTokens(effectName) {
+  try {
+    const effect = hostChain.getEffect(effectName);
+    return uniqueSorted([
+      ...effect.parameters.map((parameter) => parameter.id),
+      ...effect.parameters.map((parameter) => String(parameter.paramIdx)),
+    ]);
+  } catch {
+    return [];
+  }
+}
+
+function stageParameterTokens(session, stageToken) {
+  if (!/^\d+$/.test(stageToken)) {
+    return [];
+  }
+  try {
+    const { stage } = hostChain.findStage(session, Number.parseInt(stageToken, 10));
+    return effectParameterTokens(stage.effectName);
+  } catch {
+    return [];
+  }
+}
+
+function stagePresetNames(session, target) {
+  try {
+    let effectName = target;
+    if (/^\d+$/.test(target)) {
+      const { stage } = hostChain.findStage(session, Number.parseInt(target, 10));
+      effectName = stage.effectName;
+    }
+    return hostChain.getPresets(effectName).map((preset) => preset.name);
+  } catch {
+    return [];
+  }
+}
+
+function stageActionTargets(session) {
+  const targets = [];
+  for (let index = 0; index < session.stages.length; index += 1) {
+    const stage = session.stages[index];
+    const stageNumber = String(index + 1);
+    targets.push(`toggle:${stageNumber}`);
+    const effect = hostChain.getEffect(stage.effectName);
+    for (const action of effect.actions) {
+      targets.push(`${stageNumber}.${action.id}`);
+    }
+  }
+  return uniqueSorted(targets);
+}
+
+function stageIrSetTargets() {
+  return uniqueSorted(["auto", "none", ...irLibrary.discoverIrSets().map((entry) => entry.name)]);
+}
+
+function inputPathTokens() {
+  return hostChain.listInputCandidates().map((entry) => path.relative(hostChain.rootDir, entry) || ".");
+}
+
+function sessionPathTokens(session) {
+  const results = new Set();
+  if (session.inputPath) {
+    results.add(path.relative(hostChain.rootDir, session.inputPath) || ".");
+  }
+  if (session.outputPath) {
+    results.add(path.relative(hostChain.rootDir, session.outputPath) || ".");
+  }
+  return [...results];
+}
+
+function transformTokens() {
+  return uniqueSorted([
+    "identity",
+    ...transformKinds.map((entry) => entry.requiresOperand ? `${entry.id}:` : entry.id),
+  ]);
+}
+
+function irSetSubcommands() {
+  return ["show", "create", "add", "remove", "delete"];
+}
+
+function matchesForPrefix(prefix, values) {
+  const loweredPrefix = prefix.toLowerCase();
+  return uniqueSorted(values.filter((value) => value.toLowerCase().startsWith(loweredPrefix)));
+}
+
+function completeCommandTokens(session, tokens) {
+  const command = tokens[0] ?? "";
+  const argIndex = tokens.length - 1;
+
+  switch (command) {
+    case "":
+      return commandNames;
+    case "help":
+    case "show":
+    case "show-mapping":
+    case "files":
+    case "effects":
+    case "ir-files":
+    case "ir-sets":
+    case "clear":
+    case "quit":
+    case "exit":
+      return [];
+    case "ir-set":
+      if (argIndex === 1) {
+        return irSetSubcommands();
+      }
+      if (argIndex === 2) {
+        return argsDependOnIrSet(tokens[1]) ? irLibrary.discoverIrSets().map((entry) => entry.name) : [];
+      }
+      if (argIndex >= 3 && ["create", "add", "remove"].includes(tokens[1])) {
+        return inputPathTokens().filter((entry) => entry.startsWith("user/ir/"));
+      }
+      return [];
+    case "presets":
+      if (argIndex === 1) {
+        return uniqueSorted([...hostChain.getEffects().map((effect) => effect.name), ...stageNumbers(session)]);
+      }
+      return [];
+    case "input":
+      if (argIndex === 1) {
+        return inputPathTokens();
+      }
+      return [];
+    case "output":
+      if (argIndex === 1) {
+        return uniqueSorted([
+          "test/outputs/",
+          ...sessionPathTokens(session),
+        ]);
+      }
+      return [];
+    case "add":
+      if (argIndex === 1) {
+        return hostChain.getEffects().map((effect) => effect.name);
+      }
+      if (argIndex === 2) {
+        return stagePresetNames(session, tokens[1]);
+      }
+      return [];
+    case "insert":
+      if (argIndex === 1) {
+        return stageNumbers(session, true);
+      }
+      if (argIndex === 2) {
+        return hostChain.getEffects().map((effect) => effect.name);
+      }
+      if (argIndex === 3) {
+        return stagePresetNames(session, tokens[2]);
+      }
+      return [];
+    case "remove":
+      return argIndex === 1 ? stageNumbers(session) : [];
+    case "move":
+      return argIndex === 1 || argIndex === 2 ? stageNumbers(session) : [];
+    case "preset":
+      if (argIndex === 1) {
+        return stageNumbers(session);
+      }
+      if (argIndex === 2) {
+        return uniqueSorted(["none", ...stagePresetNames(session, tokens[1])]);
+      }
+      return [];
+    case "tap":
+      if (argIndex === 1) {
+        return stageNumbers(session);
+      }
+      if (argIndex === 2) {
+        return ["none", "60", "90", "120", "140"];
+      }
+      return [];
+    case "stage-ir-set":
+      if (argIndex === 1) {
+        return stageNumbers(session);
+      }
+      if (argIndex === 2) {
+        return stageIrSetTargets();
+      }
+      return [];
+    case "knob-default":
+      if (argIndex === 1) {
+        return knobIds;
+      }
+      if (argIndex === 2) {
+        return ["0.25", "0.5", "0.75"];
+      }
+      return [];
+    case "map-knob":
+      if (argIndex === 1) {
+        return knobIds;
+      }
+      if (argIndex === 2) {
+        return stageNumbers(session);
+      }
+      if (argIndex === 3) {
+        return stageParameterTokens(session, tokens[2]);
+      }
+      if (argIndex === 4) {
+        return transformTokens();
+      }
+      return [];
+    case "unmap-knob":
+      if (argIndex === 1) {
+        return knobIds;
+      }
+      if (argIndex === 2) {
+        return uniqueSorted(["all", ...stageNumbers(session)]);
+      }
+      if (argIndex === 3 && tokens[2] !== "all") {
+        return stageParameterTokens(session, tokens[2]);
+      }
+      return [];
+    case "clear-knob":
+      return argIndex === 1 ? knobIds : [];
+    case "map-action":
+    case "unmap-action":
+      if (argIndex === 1) {
+        return actionIds.map((entry) => entry.key);
+      }
+      if (argIndex === 2) {
+        return command === "unmap-action"
+          ? uniqueSorted(["all", ...stageActionTargets(session)])
+          : stageActionTargets(session);
+      }
+      return [];
+    case "clear-action":
+      return argIndex === 1 ? actionIds.map((entry) => entry.key) : [];
+    case "param":
+      if (argIndex === 1) {
+        return stageNumbers(session);
+      }
+      if (argIndex === 2) {
+        return stageParameterTokens(session, tokens[1]);
+      }
+      return [];
+    case "reset-param":
+      if (argIndex === 1) {
+        return stageNumbers(session);
+      }
+      if (argIndex === 2) {
+        return uniqueSorted(["all", ...stageParameterTokens(session, tokens[1])]);
+      }
+      return [];
+    case "build":
+      return argIndex === 1 ? uniqueSorted(["all", ...hostChain.getEffects().map((effect) => effect.name)]) : [];
+    case "render":
+      return argIndex === 1 ? uniqueSorted(["test/outputs/", ...sessionPathTokens(session)]) : [];
+    case "generate":
+      return argIndex === 2 ? ["--force"] : [];
+    case "save":
+    case "load":
+      return argIndex === 1 ? uniqueSorted(["sessions/", ...sessionPathTokens(session)]) : [];
+    default:
+      return [];
+  }
+}
+
+function argsDependOnIrSet(subcommand) {
+  return ["show", "add", "remove", "delete"].includes(subcommand);
+}
+
+function completeLine(session, line) {
+  const hasTrailingSpace = /\s$/.test(line);
+  const tokens = tokenizeCommand(line);
+  const activePrefix = hasTrailingSpace ? "" : (tokens[tokens.length - 1] ?? "");
+  const normalizedTokens = hasTrailingSpace ? [...tokens, ""] : tokens;
+
+  if (normalizedTokens.length <= 1) {
+    const matches = matchesForPrefix(activePrefix, commandNames);
+    return [matches.length > 0 ? matches : commandNames, activePrefix];
+  }
+
+  const suggestions = completeCommandTokens(session, normalizedTokens);
+  const matches = matchesForPrefix(activePrefix, suggestions);
+  return [matches.length > 0 ? matches : suggestions, activePrefix];
 }
 
 function setDetail(session, title, body) {
@@ -799,7 +1124,11 @@ async function main() {
     return;
   }
 
-  const rl = readline.createInterface({ input, output });
+  const rl = readline.createInterface({
+    input,
+    output,
+    completer: (line) => completeLine(session, line),
+  });
   try {
     for (;;) {
       renderDashboard(session);

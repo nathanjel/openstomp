@@ -32,6 +32,7 @@ Current examples:
 - `effects/handmade/auto_wah/`
 - `effects/handmade/bitcrush/`
 - `effects/handmade/cab_sim_light/`
+- `effects/handmade/compressor/`
 - `effects/handmade/chorus/`
 - `effects/handmade/diode_overdrive/`
 - `effects/handmade/flanger/`
@@ -41,6 +42,7 @@ Current examples:
 - `effects/handmade/ir_convolver/`
 - `effects/handmade/jfet_overdrive/`
 - `effects/handmade/passthrough/`
+- `effects/handmade/spring_reverb/`
 - `effects/handmade/smart_noise_gate/`
 - `effects/handmade/tape_delay/`
 - `effects/handmade/tone_shaper/`

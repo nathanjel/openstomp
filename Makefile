@@ -70,6 +70,8 @@ GENERATED_HOST_SUPPORT_CPP := $(GENERATED_EFFECT_BUILD_DIR)/HostSupport.cpp
 GENERATED_IR_LIBRARY_CPP := $(GENERATED_EFFECT_BUILD_DIR)/IrLibrary.cpp
 GENERATED_IR_LIBRARY_H := $(GENERATED_EFFECT_BUILD_DIR)/IrLibrary.h
 GENERATED_IR_MANIFEST_JSON := $(GENERATED_EFFECT_BUILD_DIR)/IrLibraryManifest.json
+GENERATED_TEST_CLEAN_FILES := $(filter-out test/clean/.gitkeep,$(wildcard test/clean/*))
+GENERATED_TEST_OUTPUT_FILES := $(filter-out test/outputs/.gitkeep,$(wildcard test/outputs/*))
 
 COMMON_FLAGS := -Wall -Wextra -Werror -fno-builtin -fno-common -ffunction-sections -fdata-sections \
                 -fsingle-precision-constant -g -mfloat-abi=hard -mthumb \
@@ -274,8 +276,11 @@ $(QEMU_SMOKE_BUILD_DIR):
 clean:
 ifeq ($(OS),Windows_NT)
 	@if exist $(BUILD_ROOT) $(RM) $(BUILD_ROOT)
+	@for %%f in ($(GENERATED_TEST_CLEAN_FILES)) do if exist "%%f" del /q "%%f"
+	@for %%f in ($(GENERATED_TEST_OUTPUT_FILES)) do if exist "%%f" del /q "%%f"
 else
 	$(RM) $(BUILD_ROOT)
+	$(RM) $(GENERATED_TEST_CLEAN_FILES) $(GENERATED_TEST_OUTPUT_FILES)
 endif
 
 -include $(OBJ:.o=.d) $(HOST_OBJ:.o=.d) $(ARM_BENCH_OBJ:.o=.d)

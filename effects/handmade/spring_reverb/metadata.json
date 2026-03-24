@@ -1,0 +1,64 @@
+{
+  "displayName": "Spring Reverb",
+  "workingBuffer": {
+    "minFloats": 9872,
+    "defaultFloats": 12288,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "dwell",
+      "label": "dwell",
+      "description": "Tank drive and feedback from subtle amp ambience to splashier surf decay.",
+      "defaultValue": 0.44
+    },
+    {
+      "paramIdx": 1,
+      "id": "tone",
+      "label": "tone",
+      "description": "Brightness and damping of the spring tank.",
+      "defaultValue": 0.38
+    },
+    {
+      "paramIdx": 2,
+      "id": "mix",
+      "label": "mix",
+      "description": "Dry and spring blend.",
+      "defaultValue": 0.34
+    }
+  ],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "amp",
+      "description": "Compact amp-style spring ambience.",
+      "params": [
+        0.32,
+        0.28,
+        0.24
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "splash",
+      "description": "Brighter splash with more tank motion.",
+      "params": [
+        0.58,
+        0.46,
+        0.34
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "surf",
+      "description": "Longer, brighter drip-leaning spring wash.",
+      "params": [
+        0.80,
+        0.58,
+        0.44
+      ],
+      "tapBpm": null
+    }
+  ]
+}
