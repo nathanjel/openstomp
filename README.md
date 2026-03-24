@@ -37,6 +37,7 @@ Current examples:
 - `effects/handmade/diode_overdrive/`
 - `effects/handmade/flanger/`
 - `effects/handmade/fir_filter_demo/`
+- `effects/handmade/guitar_sample_synth/`
 - `effects/handmade/iir_filter_demo/`
 - `effects/handmade/phaser/`
 - `effects/handmade/ir_convolver/`

@@ -1,0 +1,70 @@
+{
+  "displayName": "Guitar Sample Synth",
+  "workingBuffer": {
+    "minFloats": 2048,
+    "defaultFloats": 2048,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "wave",
+      "label": "wave",
+      "description": "Morphs the paired oscillators from triangle to saw to square to pulse.",
+      "defaultValue": 0.38
+    },
+    {
+      "paramIdx": 1,
+      "id": "cutoff",
+      "label": "cutoff",
+      "description": "Base cutoff for the note-following two-pole low-pass filter.",
+      "defaultValue": 0.54
+    },
+    {
+      "paramIdx": 2,
+      "id": "resonance",
+      "label": "resonance",
+      "description": "Resonance of the note-following two-pole low-pass filter.",
+      "defaultValue": 0.28
+    }
+  ],
+  "actions": [
+    {
+      "id": "toggle_voices",
+      "label": "toggle voices",
+      "description": "Toggles between one oscillator and the full detuned two-oscillator stack."
+    }
+  ],
+  "hostPresets": [
+    {
+      "name": "mono",
+      "description": "Triangle-to-saw synth voice with moderate filter movement.",
+      "params": [
+        0.38,
+        0.54,
+        0.28
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "round",
+      "description": "Softer morph setting with a darker filter and lighter resonance.",
+      "params": [
+        0.16,
+        0.34,
+        0.18
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "edge",
+      "description": "Sharper wave morph with a more open, resonant filter.",
+      "params": [
+        0.78,
+        0.72,
+        0.56
+      ],
+      "tapBpm": null
+    }
+  ]
+}

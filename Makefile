@@ -135,7 +135,11 @@ endif
 build-%:
 	$(MAKE) EFFECT=$* EFFECTS=$* PATCH_NAME=$* TOOLCHAIN=$(TOOLCHAIN) CUSTOM_COMPILER_OPTIONS='$(CUSTOM_COMPILER_OPTIONS)' PATCH_LOAD_ADDR=$(PATCH_LOAD_ADDR) all
 
+ifneq ($(words $(ALL_EFFECTS)),1)
+host: $(foreach effect,$(ALL_EFFECTS),host-build-$(effect))
+else
 host: $(HOST_BIN)
+endif
 
 host-build-%:
 	$(MAKE) EFFECT=$* EFFECTS=$* host
@@ -189,7 +193,7 @@ help:
 	@echo "Select IR build set for IR-capable effects: make EFFECT=<name> IR_SET=<set-name|auto>"
 	@echo "Build all device patches: make all TOOLCHAIN=<prefix>"
 	@echo "Build multiple effects: make EFFECTS=\"$(AVAILABLE_EFFECTS)\" TOOLCHAIN=<prefix>"
-	@echo "Build host runner: make host EFFECT=<name>"
+	@echo "Build host runner(s): make host [EFFECT=<name>|EFFECTS=\"...\"]"
 	@echo "Build all host runners: make host-all"
 	@echo "Build ARM benchmark: make arm-bench EFFECT=<name>"
 	@echo "Run Cortex-M7 QEMU benchmark: make qemu-bench EFFECT=<name>"
