@@ -3,18 +3,22 @@
 #include "source/dsp/EffectDsp.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace
 {
-float shapeJfet(float input, float drive)
+constexpr int kOversampleFactor = 4;
+
+float shapeJfetStage(float input)
 {
-    auto pregain = 1.0f + 16.0f * drive * drive;
-    auto x = input * pregain;
-    auto positive = fxdsp::softSign(1.18f * (x + 0.08f * drive));
-    auto negative = fxdsp::softSign(0.92f * (x - 0.05f * drive));
-    auto shaped = x >= 0.0f ? positive : negative;
-    return shaped * (0.86f - 0.12f * drive);
-}
+    auto clamped = fxdsp::clamp(input, -3.5f, 3.5f);
+    auto magnitude = std::fabs(clamped);
+    if (clamped >= 0.0f)
+    {
+        return clamped / (1.0f + 0.72f * magnitude);
+    }
+
+    return 0.90f * clamped / (1.0f + 0.34f * magnitude);
 }
 
 class JfetOverdriveEffect : public fxdsp::EffectBase
@@ -22,12 +26,8 @@ class JfetOverdriveEffect : public fxdsp::EffectBase
   public:
     void init() override
     {
-        inputFilterLeft.reset();
-        inputFilterRight.reset();
-        toneFilterLeft.reset();
-        toneFilterRight.reset();
-        dcBlockerLeft.reset();
-        dcBlockerRight.reset();
+        resetChannel(leftChannel);
+        resetChannel(rightChannel);
         applyDefaultParameterValues();
     }
 
@@ -39,20 +39,8 @@ class JfetOverdriveEffect : public fxdsp::EffectBase
              leftIt != audioBufferLeft.end();
              ++leftIt, ++rightIt)
         {
-            auto inputLeft = *leftIt;
-            auto inputRight = *rightIt;
-
-            auto smoothedLeft = 0.72f * inputLeft + 0.28f * inputFilterLeft.process(inputLeft);
-            auto smoothedRight = 0.72f * inputRight + 0.28f * inputFilterRight.process(inputRight);
-
-            auto drivenLeft = dcBlockerLeft.process(shapeJfet(smoothedLeft, driveAmount));
-            auto drivenRight = dcBlockerRight.process(shapeJfet(smoothedRight, driveAmount));
-
-            auto filteredLeft = toneFilterLeft.process(drivenLeft);
-            auto filteredRight = toneFilterRight.process(drivenRight);
-
-            *leftIt = fxdsp::clampAudio(outputLevel * filteredLeft);
-            *rightIt = fxdsp::clampAudio(outputLevel * filteredRight);
+            *leftIt = processChannel(*leftIt, leftChannel);
+            *rightIt = processChannel(*rightIt, rightChannel);
         }
     }
 
@@ -79,16 +67,14 @@ class JfetOverdriveEffect : public fxdsp::EffectBase
         {
         case 0:
             driveAmount = clampedValue;
+            updateVoice();
             break;
         case 1:
-            toneAmount = clampedValue;
-            toneFilterLeft.setCutoffHz(950.0f + 5600.0f * toneAmount);
-            toneFilterRight.setCutoffHz(950.0f + 5600.0f * toneAmount);
-            inputFilterLeft.setCutoffHz(1800.0f + 2600.0f * toneAmount);
-            inputFilterRight.setCutoffHz(1800.0f + 2600.0f * toneAmount);
+            characterAmount = clampedValue;
+            updateVoice();
             break;
         case 2:
-            outputLevel = 0.42f + 1.02f * clampedValue;
+            outputLevel = 0.40f + 1.04f * clampedValue;
             break;
         default:
             break;
@@ -101,16 +87,85 @@ class JfetOverdriveEffect : public fxdsp::EffectBase
     }
 
   private:
-    fxdsp::OnePoleLowpass inputFilterLeft;
-    fxdsp::OnePoleLowpass inputFilterRight;
-    fxdsp::OnePoleLowpass toneFilterLeft;
-    fxdsp::OnePoleLowpass toneFilterRight;
-    fxdsp::DcBlocker dcBlockerLeft;
-    fxdsp::DcBlocker dcBlockerRight;
+    struct ChannelState
+    {
+        fxdsp::OnePoleLowpass inputCoupling;
+        fxdsp::OnePoleLowpass contourFilter;
+        fxdsp::OnePoleLowpass sourceFollower;
+        fxdsp::OnePoleLowpass postFilter;
+        fxdsp::DcBlocker dcBlocker;
+        float previousInput = 0.0f;
+        float previousStageOutput = 0.0f;
+    };
+
+    static void resetChannel(ChannelState& channel)
+    {
+        channel.inputCoupling.reset();
+        channel.contourFilter.reset();
+        channel.sourceFollower.reset();
+        channel.postFilter.reset();
+        channel.dcBlocker.reset();
+        channel.previousInput = 0.0f;
+        channel.previousStageOutput = 0.0f;
+    }
+
+    void updateVoice()
+    {
+        auto inputCutoffHz = 26.0f + 70.0f * (1.0f - characterAmount);
+        auto contourCutoffHz = 1100.0f + 2000.0f * characterAmount;
+        auto sourceCutoffHz = 90.0f + 220.0f * (1.0f - characterAmount);
+        auto postCutoffHz = 2200.0f + 2000.0f * characterAmount;
+
+        leftChannel.inputCoupling.setCutoffHz(inputCutoffHz);
+        rightChannel.inputCoupling.setCutoffHz(inputCutoffHz);
+        leftChannel.contourFilter.setCutoffHz(contourCutoffHz);
+        rightChannel.contourFilter.setCutoffHz(contourCutoffHz);
+        leftChannel.sourceFollower.setCutoffHz(sourceCutoffHz);
+        rightChannel.sourceFollower.setCutoffHz(sourceCutoffHz);
+        leftChannel.postFilter.setCutoffHz(postCutoffHz);
+        rightChannel.postFilter.setCutoffHz(postCutoffHz);
+
+        pregain = 1.0f + 7.0f * driveAmount * driveAmount;
+        sourceDegeneration = 0.12f + 0.36f * characterAmount;
+        cleanBlend = 0.16f + 0.12f * (1.0f - characterAmount);
+        bias = -0.01f + 0.06f * (characterAmount - 0.5f);
+    }
+
+    float processChannel(float input, ChannelState& channel)
+    {
+        auto previousSample = channel.previousInput;
+        channel.previousInput = input;
+        auto oversampledOutput = 0.0f;
+
+        for (int phase = 0; phase < kOversampleFactor; ++phase)
+        {
+            auto interpolation = static_cast<float>(phase + 1) / static_cast<float>(kOversampleFactor);
+            auto oversampledInput = fxdsp::lerp(previousSample, input, interpolation);
+            auto highpassed = oversampledInput - channel.inputCoupling.process(oversampledInput);
+            auto contoured = 0.80f * highpassed + 0.20f * channel.contourFilter.process(highpassed);
+            auto sourceVoltage = channel.sourceFollower.process(channel.previousStageOutput);
+            auto stageInput = pregain * contoured - sourceDegeneration * sourceVoltage + bias;
+            auto stageOutput = shapeJfetStage(stageInput);
+            channel.previousStageOutput = stageOutput;
+            auto opened = stageOutput + cleanBlend * contoured;
+            oversampledOutput = channel.postFilter.process(opened);
+        }
+
+        auto blocked = channel.dcBlocker.process(oversampledOutput);
+        return fxdsp::clampAudio(outputLevel * blocked);
+    }
+
+    ChannelState leftChannel;
+    ChannelState rightChannel;
     float driveAmount = 0.40f;
-    float toneAmount = 0.52f;
+    float characterAmount = 0.52f;
     float outputLevel = 1.0f;
+    float pregain = 1.0f;
+    float sourceDegeneration = 0.2f;
+    float cleanBlend = 0.2f;
+    float bias = 0.0f;
 };
+}
 
 Patch* FXPATCH_EFFECT_FACTORY_NAME()
 {

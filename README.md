@@ -34,7 +34,6 @@ Current examples:
 - `effects/handmade/cab_sim_light/`
 - `effects/handmade/chorus/`
 - `effects/handmade/diode_overdrive/`
-- `effects/handmade/diode_overdrive_circuit/`
 - `effects/handmade/flanger/`
 - `effects/handmade/fir_filter_demo/`
 - `effects/handmade/iir_filter_demo/`
@@ -252,7 +251,7 @@ ir-files
 ir-sets
 ir-set create mesa_mixes
 add auto_wah funk
-add diode_overdrive_circuit bite
+add diode_overdrive bite
 add ir_convolver first
 stage-ir-set 3 mesa_mixes
 knob-default left 0.62
@@ -362,7 +361,7 @@ node tools/generate_chain_effect.js \
   --knob-route left="diode_overdrive.drive|pow_base:2" \
   --knob-route left="tone_shaper.tone|mul:0.75" \
   --knob-default left=0.6 \
-  --knob mid=diode_overdrive.tone \
+  --knob mid=diode_overdrive.character \
   --knob-default mid=0.45 \
   --knob-route right="tone_shaper.level|add:-0.1" \
   --knob-default right=0.5 \

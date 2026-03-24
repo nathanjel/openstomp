@@ -15,9 +15,9 @@
     },
     {
       "paramIdx": 1,
-      "id": "tone",
-      "label": "tone",
-      "description": "Brightness and low-end tightness after clipping.",
+      "id": "character",
+      "label": "character",
+      "description": "Bias, sag, and stage interaction inside the tube voice.",
       "defaultValue": 0.56
     },
     {
@@ -32,31 +32,31 @@
   "hostPresets": [
     {
       "name": "edge",
-      "description": "Low-gain breakup with open top end.",
+      "description": "Low-gain breakup with a lighter bias and less sag.",
       "params": [
-        0.28,
-        0.64,
+        0.22,
+        0.40,
         0.74
       ],
       "tapBpm": null
     },
     {
       "name": "amp",
-      "description": "Mid-gain push with balanced warmth.",
+      "description": "Mid-gain push with balanced sag and stage interaction.",
       "params": [
-        0.48,
-        0.52,
-        0.68
+        0.44,
+        0.56,
+        0.66
       ],
       "tapBpm": null
     },
     {
       "name": "lead",
-      "description": "Smoother saturation with a little more output.",
+      "description": "Smoother saturation with a hotter bias and more bloom.",
       "params": [
+        0.66,
         0.72,
-        0.44,
-        0.82
+        0.78
       ],
       "tapBpm": null
     }

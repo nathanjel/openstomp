@@ -81,43 +81,32 @@ function ensureHostBinary(effectName, options = {}) {
   const irSet = options.irSet ?? null;
   const effect = getEffect(effectName);
   const supportsIrLibrary = Boolean(effect.buildAssets?.irLibrary);
+  const makeArgs = ["host", `EFFECT=${effectName}`];
+  if (supportsIrLibrary && irSet !== null) {
+    makeArgs.push(`IR_SET=${irSet}`);
+  }
+
+  const result = spawnSync("make", makeArgs, {
+    cwd: rootDir,
+    stdio,
+  });
+
+  const builtBinaryPath = hostBinaryPath(effectName);
+  if (result.status !== 0 || !fs.existsSync(builtBinaryPath)) {
+    if (supportsIrLibrary && irSet !== null) {
+      fail(`Failed to build host binary for "${effectName}" with IR set "${irSet}".`);
+    }
+    fail(`Failed to build host binary for "${effectName}".`);
+  }
 
   if (supportsIrLibrary && irSet !== null) {
     const variantPath = hostBinaryVariantPath(effectName, irSet);
-    if (fs.existsSync(variantPath)) {
-      return variantPath;
-    }
-
-    const result = spawnSync("make", ["host", `EFFECT=${effectName}`, `IR_SET=${irSet}`], {
-      cwd: rootDir,
-      stdio,
-    });
-
-    const builtBinaryPath = hostBinaryPath(effectName);
-    if (result.status !== 0 || !fs.existsSync(builtBinaryPath)) {
-      fail(`Failed to build host binary for "${effectName}" with IR set "${irSet}".`);
-    }
-
     ensureDirectory(path.dirname(variantPath));
     fs.copyFileSync(builtBinaryPath, variantPath);
     return variantPath;
   }
 
-  const binaryPath = hostBinaryPath(effectName);
-  if (fs.existsSync(binaryPath)) {
-    return binaryPath;
-  }
-
-  const result = spawnSync("make", ["host", `EFFECT=${effectName}`], {
-    cwd: rootDir,
-    stdio,
-  });
-
-  if (result.status !== 0 || !fs.existsSync(binaryPath)) {
-    fail(`Failed to build host binary for "${effectName}".`);
-  }
-
-  return binaryPath;
+  return builtBinaryPath;
 }
 
 function shellQuote(value) {

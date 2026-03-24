@@ -171,7 +171,6 @@ class PhaserEffect : public fxdsp::EffectBase
         accentFilterLeft.setFrequencyAndDamping(accentFrequency, accentDamping);
         accentFilterRight.setFrequencyAndDamping(accentFrequency, accentDamping);
         channel.feedbackTone.setCutoffHz(950.0f + 850.0f * amount);
-
         for (size_t stageIdx = 0; stageIdx < kStageCount; ++stageIdx)
         {
             channel.stages[stageIdx].setCoefficient(makeAllpassCoefficient(centerFrequency * kStageRatios[stageIdx]));

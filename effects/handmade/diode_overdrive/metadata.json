@@ -15,10 +15,10 @@
     },
     {
       "paramIdx": 1,
-      "id": "tone",
-      "label": "tone",
-      "description": "Brightness and low-end tightening after clipping.",
-      "defaultValue": 0.58
+      "id": "character",
+      "label": "character",
+      "description": "Clipping knee, firmness, and overall voice of the diode stage.",
+      "defaultValue": 0.54
     },
     {
       "paramIdx": 2,
@@ -34,28 +34,28 @@
       "name": "push",
       "description": "Focused clipping with moderate output.",
       "params": [
-        0.34,
-        0.62,
+        0.32,
+        0.48,
         0.66
       ],
       "tapBpm": null
     },
     {
       "name": "bite",
-      "description": "Sharper attack and brighter top end.",
+      "description": "Sharper conduction with a firmer, more aggressive voice.",
       "params": [
         0.58,
-        0.72,
+        0.68,
         0.62
       ],
       "tapBpm": null
     },
     {
       "name": "fuzz edge",
-      "description": "Higher gain with restrained tone for thicker clipping.",
+      "description": "Higher gain with denser clipping and a thicker internal voice.",
       "params": [
         0.82,
-        0.38,
+        0.36,
         0.74
       ],
       "tapBpm": null

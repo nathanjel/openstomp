@@ -61,6 +61,7 @@ DEVICE_BUILD_ROOT := $(BUILD_ROOT)/device
 BUILD_DIR := $(DEVICE_BUILD_ROOT)/$(EFFECT)
 HOST_BUILD_ROOT := $(BUILD_ROOT)/host
 HOST_BUILD_DIR := $(HOST_BUILD_ROOT)/$(EFFECT)
+TEST_BUILD_ROOT := $(BUILD_ROOT)/tests
 QEMU_BUILD_ROOT := $(BUILD_ROOT)/qemu
 ARM_BENCH_BUILD_ROOT := $(QEMU_BUILD_ROOT)/bench
 ARM_BENCH_BUILD_DIR := $(ARM_BENCH_BUILD_ROOT)/$(EFFECT)
@@ -75,6 +76,7 @@ COMMON_FLAGS := -Wall -Wextra -Werror -fno-builtin -fno-common -ffunction-sectio
                 -fsingle-precision-constant -g -mfloat-abi=hard -mthumb \
                 -fstack-usage -specs=nano.specs -Wdouble-promotion -mcpu=cortex-m7 -mfpu=fpv5-sp-d16 \
                 -mfp16-format=ieee -O3 -DNDEBUG
+COMPILE_DEPFLAGS := -MMD -MP
 
 EFFECT_SELECTION_FLAGS := -DFXPATCH_SELECTED_EFFECT_HEADER=\"$(EFFECT_HEADER)\"
 
@@ -121,6 +123,7 @@ endif
 PATCH_ELF := $(BUILD_DIR)/$(PATCH_NAME).elf
 PATCH_BIN := $(BUILD_DIR)/$(PATCH_NAME)_$(PATCH_TIMESTAMP).endl
 HOST_BIN := $(HOST_BUILD_DIR)/fxpatch-host
+DSP_REGRESSION_BIN := $(TEST_BUILD_ROOT)/dsp-regression
 ARM_BENCH_ELF := $(ARM_BENCH_BUILD_DIR)/fxpatch-arm-bench.elf
 QEMU_SMOKE_ELF := $(QEMU_SMOKE_BUILD_DIR)/qemu-smoke.elf
 
@@ -141,6 +144,9 @@ host-build-%:
 host-all:
 	@for effect in $(AVAILABLE_EFFECTS); do $(MAKE) EFFECT=$$effect EFFECTS=$$effect host || exit $$?; done
 
+dsp-regression: $(DSP_REGRESSION_BIN)
+	$(DSP_REGRESSION_BIN)
+
 arm-bench: $(ARM_BENCH_ELF)
 
 qemu-bench: $(ARM_BENCH_ELF)
@@ -158,10 +164,16 @@ qemu-smoke: $(QEMU_SMOKE_ELF)
 	test $$status -eq 0 -o $$status -eq 1
 
 demo:
-	PATTERN="$(PATTERN)" PRESET="$(PRESET)" ./tools/render_demo.sh $(EFFECT)
+	@for effect in $(ALL_EFFECTS); do \
+		PATTERN="$(PATTERN)" PRESET="$(PRESET)" ./tools/render_demo.sh $$effect || exit $$?; \
+	done
 
 demos:
-	for pattern in mixed notes beats; do PATTERN="$$pattern" PRESET="$(PRESET)" ./tools/render_demo.sh $(EFFECT); done
+	@for effect in $(ALL_EFFECTS); do \
+		for pattern in mixed notes beats; do \
+			PATTERN="$$pattern" PRESET="$(PRESET)" ./tools/render_demo.sh $$effect || exit $$?; \
+		done; \
+	done
 
 list-effects:
 	@printf '%s\n' $(AVAILABLE_EFFECTS)
@@ -182,10 +194,11 @@ help:
 	@echo "Build all host runners: make host-all"
 	@echo "Build ARM benchmark: make arm-bench EFFECT=<name>"
 	@echo "Run Cortex-M7 QEMU benchmark: make qemu-bench EFFECT=<name>"
+	@echo "Run DSP regression checks: make dsp-regression"
 	@echo "Build QEMU smoke test: make qemu-smoke-build"
 	@echo "Run QEMU smoke test: make qemu-smoke"
-	@echo "Render demo audio: make demo EFFECT=<name> PATTERN=<mixed|notes|beats> PRESET=<optional>"
-	@echo "Render all demo patterns: make demos EFFECT=<name> PRESET=<optional>"
+	@echo "Render one demo pattern for one or all effects: make demo [EFFECT=<name>|EFFECTS=\"...\"] PATTERN=<mixed|notes|beats> PRESET=<optional>"
+	@echo "Render all demo patterns for one or all effects: make demos [EFFECT=<name>|EFFECTS=\"...\"] PRESET=<optional>"
 	@echo "List discovered IR files: make list-ir"
 	@echo "List named IR sets: make list-ir-sets"
 	@echo "Device artifacts: build/device/<effect>/"
@@ -195,23 +208,23 @@ help:
 
 $(BUILD_DIR)/%.o: %.c | $(BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
-	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
+	$(CC) $(CFLAGS) $(COMPILE_DEPFLAGS) $(INCLUDES) -c $< -o $@
 
 $(BUILD_DIR)/%.o: %.cpp $(GENERATED_IR_LIBRARY_H) | $(BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
-	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(COMPILE_DEPFLAGS) $(INCLUDES) -c $< -o $@
 
 $(HOST_BUILD_DIR)/%.o: %.cpp $(GENERATED_IR_LIBRARY_H) | $(HOST_BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
-	$(HOST_CXX) $(HOST_CXXFLAGS) $(INCLUDES) -c $< -o $@
+	$(HOST_CXX) $(HOST_CXXFLAGS) $(COMPILE_DEPFLAGS) $(INCLUDES) -c $< -o $@
 
 $(ARM_BENCH_BUILD_DIR)/%.o: %.c | $(ARM_BENCH_BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
-	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
+	$(CC) $(CFLAGS) $(COMPILE_DEPFLAGS) $(INCLUDES) -c $< -o $@
 
 $(ARM_BENCH_BUILD_DIR)/%.o: %.cpp $(GENERATED_IR_LIBRARY_H) | $(ARM_BENCH_BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
-	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(COMPILE_DEPFLAGS) $(INCLUDES) -c $< -o $@
 
 $(PATCH_ELF): $(OBJ) $(POLYEND_SDK_DIR)/internal/patch_imx.ld | $(BUILD_DIR)
 	$(LD) $(CXXFLAGS) $(OBJ) -o $@ $(LDFLAGS) $(LIBS)
@@ -222,12 +235,15 @@ $(PATCH_BIN): $(PATCH_ELF) | $(BUILD_DIR)
 $(HOST_BIN): $(HOST_OBJ) | $(HOST_BUILD_DIR)
 	$(HOST_CXX) $(HOST_CXXFLAGS) $(HOST_OBJ) -o $@ $(HOST_MPG123_LIBS)
 
+$(DSP_REGRESSION_BIN): tools/dsp_regression.cpp | $(TEST_BUILD_ROOT)
+	$(HOST_CXX) -Wall -Wextra -Werror -O2 -g -std=c++20 -I. -Isource -I$(POLYEND_SDK_DIR)/source -I$(POLYEND_SDK_DIR)/internal $< -o $@
+
 $(ARM_BENCH_ELF): $(ARM_BENCH_OBJ) tools/arm_benchmark.ld | $(ARM_BENCH_BUILD_DIR)
 	$(LD) $(CXXFLAGS) $(ARM_BENCH_OBJ) -o $@ -nostartfiles --specs=nosys.specs -T tools/arm_benchmark.ld $(LIBS)
 
 $(QEMU_SMOKE_ELF): tools/qemu_smoke.cpp tools/qemu_smoke_startup.c tools/qemu_smoke.ld | $(QEMU_SMOKE_BUILD_DIR)
-	$(CC) $(CFLAGS) $(INCLUDES) -c tools/qemu_smoke_startup.c -o $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke_startup.o
-	$(CXX) $(CXXFLAGS) $(INCLUDES) -c tools/qemu_smoke.cpp -o $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke.o
+	$(CC) $(CFLAGS) $(COMPILE_DEPFLAGS) $(INCLUDES) -c tools/qemu_smoke_startup.c -o $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke_startup.o
+	$(CXX) $(CXXFLAGS) $(COMPILE_DEPFLAGS) $(INCLUDES) -c tools/qemu_smoke.cpp -o $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke.o
 	$(LD) $(CXXFLAGS) $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke_startup.o $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke.o -o $@ -nostartfiles --specs=nosys.specs -T tools/qemu_smoke.ld -Wl,--start-group -lc -lm -lgcc -Wl,--end-group
 
 $(GENERATED_IR_MANIFEST_JSON): $(EFFECT_METADATA_JSON) tools/render_ir_library.js tools/ir_library_core.js tools/effect_metadata.js | $(GENERATED_EFFECT_BUILD_DIR)
@@ -246,6 +262,9 @@ $(BUILD_DIR):
 $(HOST_BUILD_DIR):
 	@$(MKDIR) $(call FIX_PATH,$(HOST_BUILD_DIR)) 2>$(NULL_DEVICE) || exit 0
 
+$(TEST_BUILD_ROOT):
+	@$(MKDIR) $(call FIX_PATH,$(TEST_BUILD_ROOT)) 2>$(NULL_DEVICE) || exit 0
+
 $(GENERATED_EFFECT_BUILD_DIR):
 	@$(MKDIR) $(call FIX_PATH,$(GENERATED_EFFECT_BUILD_DIR)) 2>$(NULL_DEVICE) || exit 0
 
@@ -262,4 +281,6 @@ else
 	$(RM) $(BUILD_ROOT)
 endif
 
-.PHONY: all arm-bench build-% clean demo demos help host host-all host-build-% list-effects list-ir list-ir-sets qemu-bench qemu-smoke qemu-smoke-build
+-include $(OBJ:.o=.d) $(HOST_OBJ:.o=.d) $(ARM_BENCH_OBJ:.o=.d)
+
+.PHONY: all arm-bench build-% clean demo demos dsp-regression help host host-all host-build-% list-effects list-ir list-ir-sets qemu-bench qemu-smoke qemu-smoke-build

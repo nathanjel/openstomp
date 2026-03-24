@@ -15,9 +15,9 @@
     },
     {
       "paramIdx": 1,
-      "id": "tone",
-      "label": "tone",
-      "description": "Brightness and smoothing after saturation.",
+      "id": "character",
+      "label": "character",
+      "description": "Gate bias and compression feel of the JFET stage.",
       "defaultValue": 0.52
     },
     {
@@ -32,31 +32,31 @@
   "hostPresets": [
     {
       "name": "spark",
-      "description": "Touch-sensitive low gain with clear highs.",
+      "description": "Touch-sensitive low gain with a lightly biased voice.",
       "params": [
         0.24,
-        0.66,
+        0.64,
         0.7
       ],
       "tapBpm": null
     },
     {
       "name": "grit",
-      "description": "Open-textured breakup with balanced tone.",
+      "description": "Open-textured breakup with balanced self-bias.",
       "params": [
-        0.46,
-        0.54,
-        0.72
+        0.42,
+        0.5,
+        0.7
       ],
       "tapBpm": null
     },
     {
       "name": "chewy",
-      "description": "Thicker edge with a warmer top end.",
+      "description": "Thicker edge with a softer, more compressed bias point.",
       "params": [
-        0.72,
-        0.38,
-        0.78
+        0.6,
+        0.32,
+        0.76
       ],
       "tapBpm": null
     }
