@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const { randomUUID } = require("crypto");
 
 const { discoverEffectMetadata, rootDir } = require("./effect_metadata.js");
 const chainCore = require("./generated_chain_core.js");
@@ -46,6 +47,18 @@ function refreshEffects() {
 
 function ensureDirectory(dirPath) {
   fs.mkdirSync(dirPath, { recursive: true });
+}
+
+function createKnobDefaults() {
+  return new Map(chainCore.knobIds.map((knobId) => [knobId, 0.5]));
+}
+
+function createKnobRouteMap() {
+  return new Map(chainCore.knobIds.map((knobId) => [knobId, []]));
+}
+
+function createActionRouteMap() {
+  return new Map(chainCore.actionIds.map((actionInfo) => [actionInfo.key, []]));
 }
 
 function hostBinaryPath(effectName) {
@@ -204,6 +217,9 @@ function createSession() {
     inputPath: "",
     outputPath: "",
     stages: [],
+    knobDefaults: createKnobDefaults(),
+    knobRoutes: createKnobRouteMap(),
+    actionRoutes: createActionRouteMap(),
     lastRenderPath: "",
     lastTempDir: "",
     statusMessage: "Use `help` to see available commands.",
@@ -214,6 +230,7 @@ function createSession() {
 
 function cloneStage(stage) {
   return {
+    stageId: stage.stageId,
     effectName: stage.effectName,
     presetName: stage.presetName,
     tapBpm: stage.tapBpm,
@@ -225,12 +242,218 @@ function cloneStage(stage) {
 function createStage(effectName, presetName = null) {
   const effect = getEffect(effectName);
   return {
+    stageId: randomUUID(),
     effectName,
     presetName,
     tapBpm: null,
     paramOverrides: new Map(),
     assetSelection: effect.buildAssets?.irLibrary ? { irSet: effect.buildAssets.irLibrary.defaultSet ?? "auto" } : null,
   };
+}
+
+function resolveKnobId(knobId) {
+  const normalized = String(knobId).toLowerCase();
+  if (!chainCore.knobIds.includes(normalized)) {
+    fail(`Unknown knob "${knobId}". Use ${chainCore.knobIds.join(", ")}.`);
+  }
+  return normalized;
+}
+
+function resolveActionId(actionId) {
+  const normalized = String(actionId).toLowerCase();
+  if (!chainCore.actionIds.find((entry) => entry.key === normalized)) {
+    fail(`Unknown action "${actionId}". Use ${chainCore.actionIds.map((entry) => entry.key).join(", ")}.`);
+  }
+  return normalized;
+}
+
+function normalizeTransformFromSpec(spec) {
+  if (!spec || spec === "x" || spec === "identity") {
+    return { kind: "identity" };
+  }
+  const [kindText, operandText] = String(spec).split(":");
+  const kind = String(kindText).trim().toLowerCase();
+  const definition = chainCore.transformKinds.find((entry) => entry.id === kind);
+  if (!definition) {
+    fail(
+      `Unknown transform "${spec}". Use ${chainCore.transformKinds.map((entry) => entry.id).join(", ")}.`,
+    );
+  }
+  if (!definition.requiresOperand) {
+    return { kind };
+  }
+  const operand = Number.parseFloat(operandText);
+  if (!Number.isFinite(operand)) {
+    fail(`Transform "${kind}" requires a numeric operand.`);
+  }
+  return { kind, operand };
+}
+
+function stageById(session, stageId) {
+  return session.stages.find((stage) => stage.stageId === stageId) ?? null;
+}
+
+function ensureStageTarget(session, stageIndexToken, parameterToken) {
+  const { stage, stageIndex } = findStage(session, parseStageIndex(stageIndexToken, session.stages.length));
+  const effect = getEffect(stage.effectName);
+  const parameter = resolveParameter(effect, parameterToken);
+  return {
+    stage,
+    stageIndex,
+    parameter,
+  };
+}
+
+function parseActionTargetForSession(session, targetSpec) {
+  if (targetSpec.startsWith("toggle:")) {
+    const stageIndexToken = targetSpec.slice("toggle:".length);
+    const { stage } = findStage(session, parseStageIndex(stageIndexToken, session.stages.length));
+    return { type: "toggle_bypass", stageId: stage.stageId };
+  }
+
+  const [stageToken, actionIdText] = targetSpec.split(".");
+  if (!stageToken || !actionIdText) {
+    fail("Action target must be toggle:<stage> or <stage>.<action-id>.");
+  }
+  const { stage } = findStage(session, parseStageIndex(stageToken, session.stages.length));
+  const effect = getEffect(stage.effectName);
+  const action = effect.actions.find((entry) => entry.id === actionIdText);
+  if (!action) {
+    fail(`Stage ${stageToken} (${effect.name}) does not expose action "${actionIdText}".`);
+  }
+  return { type: "stage_action", stageId: stage.stageId, actionId: action.id };
+}
+
+function pruneControlMappings(session) {
+  const stageIds = new Set(session.stages.map((stage) => stage.stageId));
+  for (const knobId of chainCore.knobIds) {
+    const routes = session.knobRoutes.get(knobId) ?? [];
+    session.knobRoutes.set(
+      knobId,
+      routes.filter((route) => stageIds.has(route.stageId)),
+    );
+  }
+  for (const actionInfo of chainCore.actionIds) {
+    const routes = session.actionRoutes.get(actionInfo.key) ?? [];
+    session.actionRoutes.set(
+      actionInfo.key,
+      routes.filter((route) => stageIds.has(route.stageId)),
+    );
+  }
+}
+
+function setKnobDefault(session, knobId, value) {
+  const normalizedKnobId = resolveKnobId(knobId);
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    fail("Knob default must be numeric.");
+  }
+  session.knobDefaults.set(normalizedKnobId, Math.min(Math.max(numeric, 0.0), 1.0));
+}
+
+function mapKnob(session, knobId, stageIndexToken, parameterToken, transformSpec = "identity") {
+  const normalizedKnobId = resolveKnobId(knobId);
+  const { stage, parameter } = ensureStageTarget(session, stageIndexToken, parameterToken);
+  const transform = normalizeTransformFromSpec(transformSpec);
+
+  for (const currentKnobId of chainCore.knobIds) {
+    const filteredRoutes = (session.knobRoutes.get(currentKnobId) ?? []).filter(
+      (route) => !(route.stageId === stage.stageId && route.parameterId === parameter.id),
+    );
+    session.knobRoutes.set(currentKnobId, filteredRoutes);
+  }
+
+  const routes = session.knobRoutes.get(normalizedKnobId) ?? [];
+  routes.push({
+    stageId: stage.stageId,
+    parameterId: parameter.id,
+    transform,
+  });
+  session.knobRoutes.set(normalizedKnobId, routes);
+}
+
+function unmapKnob(session, knobId, stageIndexToken = null, parameterToken = null) {
+  const normalizedKnobId = resolveKnobId(knobId);
+  if (stageIndexToken === null || stageIndexToken === "all") {
+    session.knobRoutes.set(normalizedKnobId, []);
+    return;
+  }
+  const { stage, parameter } = ensureStageTarget(session, stageIndexToken, parameterToken);
+  const filteredRoutes = (session.knobRoutes.get(normalizedKnobId) ?? []).filter(
+    (route) => !(route.stageId === stage.stageId && route.parameterId === parameter.id),
+  );
+  session.knobRoutes.set(normalizedKnobId, filteredRoutes);
+}
+
+function mapAction(session, actionId, targetSpec) {
+  const normalizedActionId = resolveActionId(actionId);
+  const parsedTarget = parseActionTargetForSession(session, targetSpec);
+  const routes = session.actionRoutes.get(normalizedActionId) ?? [];
+  const duplicate = routes.find((route) =>
+    route.type === parsedTarget.type &&
+    route.stageId === parsedTarget.stageId &&
+    (route.type !== "stage_action" || route.actionId === parsedTarget.actionId));
+  if (!duplicate) {
+    routes.push(parsedTarget);
+    session.actionRoutes.set(normalizedActionId, routes);
+  }
+}
+
+function unmapAction(session, actionId, targetSpec = null) {
+  const normalizedActionId = resolveActionId(actionId);
+  if (targetSpec === null || targetSpec === "all") {
+    session.actionRoutes.set(normalizedActionId, []);
+    return;
+  }
+  const parsedTarget = parseActionTargetForSession(session, targetSpec);
+  const filteredRoutes = (session.actionRoutes.get(normalizedActionId) ?? []).filter((route) => {
+    if (route.type !== parsedTarget.type || route.stageId !== parsedTarget.stageId) {
+      return true;
+    }
+    if (route.type === "stage_action") {
+      return route.actionId !== parsedTarget.actionId;
+    }
+    return false;
+  });
+  session.actionRoutes.set(normalizedActionId, filteredRoutes);
+}
+
+function summarizeControlMappings(session) {
+  const stageLabels = new Map(
+    session.stages.map((stage, index) => [stage.stageId, `${index + 1}.${stage.effectName}`]),
+  );
+  const lines = ["Knobs:"];
+  for (const knobId of chainCore.knobIds) {
+    const routes = session.knobRoutes.get(knobId) ?? [];
+    const defaultValue = Number(session.knobDefaults.get(knobId) ?? 0.5).toFixed(2);
+    const routeText = routes.length === 0
+      ? "unused"
+      : routes
+        .map((route) => {
+          const stageLabel = stageLabels.get(route.stageId) ?? "(missing stage)";
+          const transform = chainCore.transformKinds.find((entry) => entry.id === route.transform?.kind)?.id ?? "identity";
+          const summary = route.transform?.operand !== undefined ? `${transform}:${route.transform.operand}` : transform;
+          return `${stageLabel}.${route.parameterId} via ${summary}`;
+        })
+        .join("; ");
+    lines.push(`  ${knobId}: default=${defaultValue} | ${routeText}`);
+  }
+  lines.push("Actions:");
+  for (const actionInfo of chainCore.actionIds) {
+    const routes = session.actionRoutes.get(actionInfo.key) ?? [];
+    const routeText = routes.length === 0
+      ? "none"
+      : routes
+        .map((route) => {
+          const stageLabel = stageLabels.get(route.stageId) ?? "(missing stage)";
+          return route.type === "toggle_bypass"
+            ? `toggle:${stageLabel}`
+            : `${stageLabel}.${route.actionId}`;
+        })
+        .join("; ");
+    lines.push(`  ${actionInfo.key}: ${routeText}`);
+  }
+  return lines.join("\n");
 }
 
 function findStage(session, oneBasedIndex) {
@@ -344,7 +567,15 @@ function serializeSession(session) {
   return {
     inputPath: session.inputPath,
     outputPath: session.outputPath,
+    knobDefaults: Object.fromEntries(session.knobDefaults.entries()),
+    knobRoutes: Object.fromEntries(
+      chainCore.knobIds.map((knobId) => [knobId, session.knobRoutes.get(knobId) ?? []]),
+    ),
+    actionRoutes: Object.fromEntries(
+      chainCore.actionIds.map((actionInfo) => [actionInfo.key, session.actionRoutes.get(actionInfo.key) ?? []]),
+    ),
     stages: session.stages.map((stage) => ({
+      stageId: stage.stageId,
       effectName: stage.effectName,
       presetName: stage.presetName,
       tapBpm: stage.tapBpm,
@@ -358,9 +589,38 @@ function loadSessionFromObject(serialized) {
   const nextSession = createSession();
   nextSession.inputPath = serialized.inputPath ?? "";
   nextSession.outputPath = serialized.outputPath ?? "";
+  for (const knobId of chainCore.knobIds) {
+    const rawValue = serialized.knobDefaults?.[knobId];
+    if (rawValue !== undefined) {
+      nextSession.knobDefaults.set(knobId, Math.min(Math.max(Number(rawValue), 0.0), 1.0));
+    }
+    nextSession.knobRoutes.set(
+      knobId,
+      (serialized.knobRoutes?.[knobId] ?? []).map((route) => ({
+        stageId: route.stageId,
+        parameterId: route.parameterId,
+        transform: normalizeTransformFromSpec(
+          route.transform?.operand !== undefined
+            ? `${route.transform.kind}:${route.transform.operand}`
+            : route.transform?.kind ?? "identity",
+        ),
+      })),
+    );
+  }
+  for (const actionInfo of chainCore.actionIds) {
+    nextSession.actionRoutes.set(
+      actionInfo.key,
+      (serialized.actionRoutes?.[actionInfo.key] ?? []).map((route) => ({
+        type: route.type,
+        stageId: route.stageId,
+        actionId: route.actionId,
+      })),
+    );
+  }
   nextSession.stages = (serialized.stages ?? []).map((entry) => {
     const effect = getEffect(entry.effectName);
     return {
+      stageId: entry.stageId ?? randomUUID(),
       effectName: entry.effectName,
       presetName: entry.presetName ?? null,
       tapBpm: entry.tapBpm ?? null,
@@ -370,6 +630,7 @@ function loadSessionFromObject(serialized) {
       assetSelection: entry.assetSelection ?? (effect.buildAssets?.irLibrary ? { irSet: effect.buildAssets.irLibrary.defaultSet ?? "auto" } : null),
     };
   });
+  pruneControlMappings(nextSession);
   return nextSession;
 }
 
@@ -471,6 +732,7 @@ function buildGeneratedConfigFromSession(session, generatedName, promptApi) {
 
     const effectiveValues = new Map();
     const allParameters = [];
+    const sessionStageIndexById = new Map(session.stages.map((stage, stageIndex) => [stage.stageId, stageIndex]));
     for (let stageIndex = 0; stageIndex < session.stages.length; stageIndex += 1) {
       const runtimeStage = session.stages[stageIndex];
       const stageMeta = stageMetas[stageIndex];
@@ -490,51 +752,92 @@ function buildGeneratedConfigFromSession(session, generatedName, promptApi) {
     const knobDefaults = new Map();
     const usedTargets = new Set();
     for (const knobId of chainCore.knobIds) {
-      const remainingTargets = allParameters.filter(
-        (entry) => !usedTargets.has(chainCore.stageInstanceKey(stageMetas[entry.stageIndex].stageKey, entry.parameter.id)),
-      );
-      const routeCount = await promptApi.promptInt(
-        `How many routes for knob "${knobId}"`,
-        remainingTargets.length > 0 ? 1 : 0,
-        0,
-        remainingTargets.length,
-      );
+      const sessionRoutes = (session.knobRoutes.get(knobId) ?? [])
+        .map((route) => {
+          const sessionStageIndex = sessionStageIndexById.get(route.stageId);
+          if (sessionStageIndex === undefined) {
+            return null;
+          }
+          const stageMeta = stageMetas[sessionStageIndex];
+          const parameter = stageMeta.parameters.find((entry) => entry.id === route.parameterId);
+          if (!parameter) {
+            return null;
+          }
+          return {
+            stageIndex: sessionStageIndex,
+            parameterId: parameter.id,
+            transform: route.transform,
+          };
+        })
+        .filter((route) => route !== null);
+
       const routes = [];
-      for (let routeIndex = 0; routeIndex < routeCount; routeIndex += 1) {
-        const availableTargets = allParameters
-          .filter(
-            (entry) => !usedTargets.has(chainCore.stageInstanceKey(stageMetas[entry.stageIndex].stageKey, entry.parameter.id)),
-          )
-          .map((entry) => ({
-            summary: entry.summary,
-            route: { stageIndex: entry.stageIndex, parameterId: entry.parameter.id },
-          }));
-        const choice = await promptApi.promptChoice(
-          `Route ${knobId} target ${routeIndex + 1}`,
-          availableTargets.map((entry) => entry.summary),
-          0,
-        );
-        const selectedRoute = availableTargets[choice].route;
-        const transformIndex = await promptApi.promptChoice(
-          `Transform for ${stageMetas[selectedRoute.stageIndex].stageKey}.${selectedRoute.parameterId}`,
-          chainCore.transformKinds.map((entry) => entry.label),
-          0,
-        );
-        const transformDefinition = chainCore.transformKinds[transformIndex];
-        const transform = { kind: transformDefinition.id };
-        if (transformDefinition.requiresOperand) {
-          transform.operand = await promptApi.promptFloat(
-            `Operand for ${transformDefinition.label}`,
-            transformDefinition.id === "add" ? 0.0 : 1.0,
-            -8.0,
-            8.0,
-          );
+      if (sessionRoutes.length > 0) {
+        for (const route of sessionRoutes) {
+          const targetKey = chainCore.stageInstanceKey(stageMetas[route.stageIndex].stageKey, route.parameterId);
+          if (usedTargets.has(targetKey)) {
+            continue;
+          }
+          usedTargets.add(targetKey);
+          routes.push(route);
         }
-        routes.push({ ...selectedRoute, transform });
-        usedTargets.add(chainCore.stageInstanceKey(stageMetas[selectedRoute.stageIndex].stageKey, selectedRoute.parameterId));
+      } else {
+        const remainingTargets = allParameters.filter(
+          (entry) => !usedTargets.has(chainCore.stageInstanceKey(stageMetas[entry.stageIndex].stageKey, entry.parameter.id)),
+        );
+        const routeCount = await promptApi.promptInt(
+          `How many routes for knob "${knobId}"`,
+          remainingTargets.length > 0 ? 1 : 0,
+          0,
+          remainingTargets.length,
+        );
+        for (let routeIndex = 0; routeIndex < routeCount; routeIndex += 1) {
+          const availableTargets = allParameters
+            .filter(
+              (entry) => !usedTargets.has(chainCore.stageInstanceKey(stageMetas[entry.stageIndex].stageKey, entry.parameter.id)),
+            )
+            .map((entry) => ({
+              summary: entry.summary,
+              route: { stageIndex: entry.stageIndex, parameterId: entry.parameter.id },
+            }));
+          const choice = await promptApi.promptChoice(
+            `Route ${knobId} target ${routeIndex + 1}`,
+            availableTargets.map((entry) => entry.summary),
+            0,
+          );
+          const selectedRoute = availableTargets[choice].route;
+          const transformIndex = await promptApi.promptChoice(
+            `Transform for ${stageMetas[selectedRoute.stageIndex].stageKey}.${selectedRoute.parameterId}`,
+            chainCore.transformKinds.map((entry) => entry.label),
+            0,
+          );
+          const transformDefinition = chainCore.transformKinds[transformIndex];
+          const transform = { kind: transformDefinition.id };
+          if (transformDefinition.requiresOperand) {
+            transform.operand = await promptApi.promptFloat(
+              `Operand for ${transformDefinition.label}`,
+              transformDefinition.id === "add" ? 0.0 : 1.0,
+              -8.0,
+              8.0,
+            );
+          }
+          routes.push({ ...selectedRoute, transform });
+          usedTargets.add(chainCore.stageInstanceKey(stageMetas[selectedRoute.stageIndex].stageKey, selectedRoute.parameterId));
+        }
       }
       knobRoutes.push(routes);
-      knobDefaults.set(knobId, await promptApi.promptFloat(`Default raw value for knob "${knobId}"`, 0.5, 0.0, 1.0));
+      const defaultKnobValue = session.knobDefaults.get(knobId);
+      knobDefaults.set(
+        knobId,
+        sessionRoutes.length > 0
+          ? Math.min(Math.max(Number(defaultKnobValue ?? 0.5), 0.0), 1.0)
+          : await promptApi.promptFloat(
+            `Default raw value for knob "${knobId}"`,
+            Number(defaultKnobValue ?? 0.5),
+            0.0,
+            1.0,
+          ),
+      );
     }
 
     const fixedValues = new Map();
@@ -549,6 +852,27 @@ function buildGeneratedConfigFromSession(session, generatedName, promptApi) {
 
     const actionRoutes = [];
     for (const actionInfo of chainCore.actionIds) {
+      const sessionRoutes = (session.actionRoutes.get(actionInfo.key) ?? [])
+        .map((route) => {
+          const sessionStageIndex = sessionStageIndexById.get(route.stageId);
+          if (sessionStageIndex === undefined) {
+            return null;
+          }
+          if (route.type === "toggle_bypass") {
+            return { type: "toggle_bypass", stageIndex: sessionStageIndex };
+          }
+          const stage = stageMetas[sessionStageIndex];
+          const action = stage.actions.find((entry) => entry.id === route.actionId);
+          if (!action) {
+            return null;
+          }
+          return { type: "stage_action", stageIndex: sessionStageIndex, actionId: action.id };
+        })
+        .filter((route) => route !== null);
+      if (sessionRoutes.length > 0) {
+        actionRoutes.push(sessionRoutes);
+        continue;
+      }
       const entries = [];
       for (let stageIndex = 0; stageIndex < stageMetas.length; stageIndex += 1) {
         const stage = stageMetas[stageIndex];
@@ -608,6 +932,13 @@ module.exports = {
   generateEffectFromSession,
   createSession,
   createStage,
+  setKnobDefault,
+  mapKnob,
+  unmapKnob,
+  mapAction,
+  unmapAction,
+  summarizeControlMappings,
+  pruneControlMappings,
   ensureHostBinary,
   ensureOutputPath,
   getEffect,

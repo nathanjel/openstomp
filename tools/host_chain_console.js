@@ -83,6 +83,17 @@ function formatHelpText() {
     "stage-ir-set <stage> <set-name|auto|none>",
     "  Change the preset or tap tempo for one stage.",
     "  Assign a named IR set to one IR-capable stage for render/generate.",
+    "show-mapping",
+    "  Show the current knob and footswitch mapping state.",
+    "knob-default <left|mid|right> <value>",
+    "map-knob <left|mid|right> <stage> <param-id|param-idx> [transform[:operand]]",
+    "unmap-knob <left|mid|right> <stage> <param-id|param-idx>",
+    "clear-knob <left|mid|right>",
+    "  Manage generated-effect knob routing in the session model.",
+    "map-action <press|hold> <toggle:<stage>|<stage>.<action-id>>",
+    "unmap-action <press|hold> <toggle:<stage>|<stage>.<action-id>>",
+    "clear-action <press|hold>",
+    "  Manage generated-effect footswitch routing in the session model.",
     "param <stage> <param-id|param-idx> <value>",
     "reset-param <stage> <param-id|param-idx|all>",
     "  Override or clear explicit parameter overrides on one stage.",
@@ -228,12 +239,18 @@ function renderDashboard(session) {
     }
   }
   output.write("\n");
+  output.write(`${bold("Controls")}\n`);
+  output.write(`${hostChain.summarizeControlMappings(session)}\n`);
+  output.write("\n");
   output.write(`${bold("Commands")}\n`);
   output.write("  help | show | files | effects | ir-files | ir-sets | presets <effect|stage>\n");
   output.write("  ir-set show <name> | ir-set create|add|remove|delete <name> [...files]\n");
   output.write("  input <path> | output <path> | add <effect> [preset] | insert <index> <effect> [preset]\n");
   output.write("  remove <index> | move <from> <to> | preset <stage> <name|none> | tap <stage> <bpm|none>\n");
   output.write("  stage-ir-set <stage> <set-name|auto|none>\n");
+  output.write("  show-mapping | knob-default <knob> <value> | map-knob <knob> <stage> <param> [transform]\n");
+  output.write("  unmap-knob <knob> <stage> <param> | clear-knob <knob>\n");
+  output.write("  map-action <press|hold> <target> | unmap-action <press|hold> <target> | clear-action <press|hold>\n");
   output.write("  param <stage> <param-id|param-idx> <value> | reset-param <stage> <param|all>\n");
   output.write("  build <effect|all> | render [output.wav] | generate <effect> [--force]\n");
   output.write("  save <file.json> | load <file.json> | clear | quit\n\n");
@@ -362,6 +379,10 @@ async function executeCommand(session, commandLine, rl = null) {
       return true;
     case "show":
       session.statusMessage = "Refreshed current chain view.";
+      return true;
+    case "show-mapping":
+      setDetail(session, "Controls", hostChain.summarizeControlMappings(session));
+      session.statusMessage = "Displayed control mappings.";
       return true;
     case "files":
       setDetail(session, "Files", formatFilesText());
@@ -502,6 +523,7 @@ async function executeCommand(session, commandLine, rl = null) {
       {
         const index = hostChain.parseStageIndex(args[0], session.stages.length);
         const [removed] = session.stages.splice(index - 1, 1);
+        hostChain.pruneControlMappings(session);
         session.statusMessage = `Removed stage ${index} (${removed.effectName}).`;
       }
       return true;
@@ -576,6 +598,62 @@ async function executeCommand(session, commandLine, rl = null) {
         setDetail(session, "Stage IR Set", formatStageIrText(session, args[0]));
         session.statusMessage = `Updated IR set on stage ${args[0]}.`;
       }
+      return true;
+    case "knob-default":
+      if (args.length !== 2) {
+        fail("Usage: knob-default <left|mid|right> <value>");
+      }
+      hostChain.setKnobDefault(session, args[0], Number.parseFloat(args[1]));
+      setDetail(session, "Controls", hostChain.summarizeControlMappings(session));
+      session.statusMessage = `Updated default for knob ${args[0]}.`;
+      return true;
+    case "map-knob":
+      if (args.length < 3 || args.length > 4) {
+        fail("Usage: map-knob <left|mid|right> <stage> <param-id|param-idx> [transform[:operand]]");
+      }
+      hostChain.mapKnob(session, args[0], args[1], args[2], args[3] ?? "identity");
+      setDetail(session, "Controls", hostChain.summarizeControlMappings(session));
+      session.statusMessage = `Mapped knob ${args[0]}.`;
+      return true;
+    case "unmap-knob":
+      if (args.length !== 3) {
+        fail("Usage: unmap-knob <left|mid|right> <stage> <param-id|param-idx>");
+      }
+      hostChain.unmapKnob(session, args[0], args[1], args[2]);
+      setDetail(session, "Controls", hostChain.summarizeControlMappings(session));
+      session.statusMessage = `Removed one route from knob ${args[0]}.`;
+      return true;
+    case "clear-knob":
+      if (args.length !== 1) {
+        fail("Usage: clear-knob <left|mid|right>");
+      }
+      hostChain.unmapKnob(session, args[0], "all");
+      setDetail(session, "Controls", hostChain.summarizeControlMappings(session));
+      session.statusMessage = `Cleared routes for knob ${args[0]}.`;
+      return true;
+    case "map-action":
+      if (args.length !== 2) {
+        fail("Usage: map-action <press|hold> <toggle:<stage>|<stage>.<action-id>>");
+      }
+      hostChain.mapAction(session, args[0], args[1]);
+      setDetail(session, "Controls", hostChain.summarizeControlMappings(session));
+      session.statusMessage = `Mapped action ${args[0]}.`;
+      return true;
+    case "unmap-action":
+      if (args.length !== 2) {
+        fail("Usage: unmap-action <press|hold> <toggle:<stage>|<stage>.<action-id>>");
+      }
+      hostChain.unmapAction(session, args[0], args[1]);
+      setDetail(session, "Controls", hostChain.summarizeControlMappings(session));
+      session.statusMessage = `Removed one route from action ${args[0]}.`;
+      return true;
+    case "clear-action":
+      if (args.length !== 1) {
+        fail("Usage: clear-action <press|hold>");
+      }
+      hostChain.unmapAction(session, args[0], "all");
+      setDetail(session, "Controls", hostChain.summarizeControlMappings(session));
+      session.statusMessage = `Cleared routes for action ${args[0]}.`;
       return true;
     case "param":
       if (args.length !== 3) {
@@ -668,11 +746,19 @@ async function executeCommand(session, commandLine, rl = null) {
         session.inputPath = nextSession.inputPath;
         session.outputPath = nextSession.outputPath;
         session.stages = nextSession.stages.map((stage) => hostChain.cloneStage(stage));
+        session.knobDefaults = new Map(nextSession.knobDefaults);
+        session.knobRoutes = new Map(
+          [...nextSession.knobRoutes.entries()].map(([knobId, routes]) => [knobId, routes.map((route) => ({ ...route }))]),
+        );
+        session.actionRoutes = new Map(
+          [...nextSession.actionRoutes.entries()].map(([actionId, routes]) => [actionId, routes.map((route) => ({ ...route }))]),
+        );
         session.statusMessage = `Loaded session from ${loadPath}`;
       }
       return true;
     case "clear":
       session.stages = [];
+      hostChain.pruneControlMappings(session);
       session.statusMessage = "Cleared all stages.";
       return true;
     case "quit":

@@ -239,6 +239,7 @@ It keeps effects as separate host binaries and renders a chain by running them o
 - move stages around without recompiling a combined patch
 - set presets, tap tempo, and per-stage parameter overrides
 - assign per-stage IR sets for IR-capable stages
+- map knobs and footswitch actions in the session before generation
 - turn the current runtime chain into a generated device effect
 - render a final WAV output
 
@@ -254,6 +255,10 @@ add auto_wah funk
 add diode_overdrive_circuit bite
 add ir_convolver first
 stage-ir-set 3 mesa_mixes
+knob-default left 0.62
+map-knob left 1 amount mul:0.75
+map-action hold toggle:2
+show-mapping
 move 2 1
 param 1 amount 0.9
 input user/test-inputs/example.mp3
@@ -272,6 +277,19 @@ stage-ir-set 3
 ```
 
 Use `stage-ir-set <stage>` with no second argument to inspect the current assignment and the available named sets. This is stage-local, so two different `ir_convolver` stages can point at different sets.
+
+For generated hardware control mapping, use:
+
+```text
+knob-default left 0.6
+map-knob left 1 amount mul:0.75
+map-knob mid 2 drive
+map-action press 1.tap_tempo
+map-action hold toggle:2
+show-mapping
+```
+
+These mappings live in the session model, are saved by `save <file.json>`, restored by `load <file.json>`, and are used as the defaults when you run `generate <effect-name>`. `generate` only prompts for any controls that are still unmapped.
 
 IR set management also lives in the console. You do not need to hand-edit `user/ir/sets/*.json`.
 
