@@ -32,7 +32,6 @@ $(error EFFECT '$(EFFECT)' is ambiguous. Matching directories: $(MATCHING_EFFECT
 endif
 
 EFFECT_CPP := $(EFFECT_DIR)/Effect.cpp
-EFFECT_HEADER := $(EFFECT_DIR)/Effect.h
 EFFECT_METADATA_JSON := $(EFFECT_DIR)/metadata.json
 LEGACY_HOST_SUPPORT_CPP := $(EFFECT_DIR)/HostSupport.cpp
 EFFECT_LOCAL_CPP := $(filter-out $(EFFECT_CPP) $(LEGACY_HOST_SUPPORT_CPP),$(wildcard $(EFFECT_DIR)/*.cpp))
@@ -78,11 +77,9 @@ COMMON_FLAGS := -Wall -Wextra -Werror -fno-builtin -fno-common -ffunction-sectio
                 -mfp16-format=ieee -O3 -DNDEBUG
 COMPILE_DEPFLAGS := -MMD -MP
 
-EFFECT_SELECTION_FLAGS := -DFXPATCH_SELECTED_EFFECT_HEADER=\"$(EFFECT_HEADER)\"
-
 CFLAGS := $(COMMON_FLAGS) -std=c11 $(CUSTOM_COMPILER_OPTIONS)
-CXXFLAGS := $(COMMON_FLAGS) -std=c++20 -includecstdint -felide-constructors -Wno-psabi -fno-exceptions -fno-rtti $(EFFECT_SELECTION_FLAGS) $(CUSTOM_COMPILER_OPTIONS)
-HOST_CXXFLAGS := -Wall -Wextra -Werror -O2 -g -std=c++20 -fno-rtti $(EFFECT_SELECTION_FLAGS) $(HOST_MPG123_CFLAGS)
+CXXFLAGS := $(COMMON_FLAGS) -std=c++20 -includecstdint -felide-constructors -Wno-psabi -fno-exceptions -fno-rtti $(CUSTOM_COMPILER_OPTIONS)
+HOST_CXXFLAGS := -Wall -Wextra -Werror -O2 -g -std=c++20 -fno-rtti $(HOST_MPG123_CFLAGS)
 
 INCLUDES := -I. -Isource -I$(POLYEND_SDK_DIR)/source -I$(POLYEND_SDK_DIR)/internal -I$(GENERATED_EFFECT_BUILD_DIR)
 

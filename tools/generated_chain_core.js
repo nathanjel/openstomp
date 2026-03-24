@@ -380,22 +380,9 @@ function transformExpression(inputExpression, transform) {
   }
 }
 
-function generateEffectHeader() {
-  return `#pragma once
-
-#include "Patch.h"
-
-#ifndef FXPATCH_EFFECT_FACTORY_NAME
-#define FXPATCH_EFFECT_FACTORY_NAME createSelectedEffect
-#endif
-
-Patch* FXPATCH_EFFECT_FACTORY_NAME();
-`;
-}
-
 function generateEffectSource(config, outputDir) {
   const lines = [];
-  lines.push('#include "Effect.h"');
+  lines.push('#include "source/SelectedEffect.h"');
   lines.push("");
   lines.push("#include <array>");
   lines.push("#include <cmath>");
@@ -699,7 +686,6 @@ function writeGeneratedEffect(config, force) {
   fs.mkdirSync(effectDir, { recursive: true });
   fs.writeFileSync(path.join(effectDir, "metadata.json"), JSON.stringify(buildMetadataObject(config), null, 2) + "\n");
   fs.writeFileSync(path.join(effectDir, "chain.json"), generateChainConfigJson(config));
-  fs.writeFileSync(path.join(effectDir, "Effect.h"), generateEffectHeader());
   fs.writeFileSync(path.join(effectDir, "Effect.cpp"), generateEffectSource(config, effectDir));
   for (const stage of config.stages) {
     fs.writeFileSync(path.join(effectDir, stage.wrapperSourceName), generateStageWrapperSource(stage, effectDir));

@@ -373,7 +373,6 @@ node tools/generate_chain_effect.js \
 The generator writes:
 
 - `effects/generated/<generated-effect>/Effect.cpp` generated chain wrapper
-- `effects/generated/<generated-effect>/Effect.h` generated chain header
 - `effects/generated/<generated-effect>/metadata.json` generated metadata
 - `effects/generated/<generated-effect>/chain.json` the saved routing/allocation config
 

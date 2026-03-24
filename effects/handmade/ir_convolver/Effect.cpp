@@ -1,4 +1,4 @@
-#include "Effect.h"
+#include "source/SelectedEffect.h"
 
 #include "source/dsp/BasicFilters.h"
 #include "source/dsp/Convolution.h"

@@ -1,4 +1,4 @@
-#include "Effect.h"
+#include "source/SelectedEffect.h"
 
 #include "source/dsp/EffectBase.h"
 #include "source/dsp/Fir.h"

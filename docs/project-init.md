@@ -20,8 +20,8 @@ Those points line up with the SDK constants and ABI in this repo and should be t
   Defines the C++ interface implemented by a custom effect. This is the main authoring surface.
 - `source/PatchImpl.cpp`
   Shared selector that instantiates the effect chosen by the build.
-- `effects/<effect-name>/Effect.h`
-  Declares the selected effect factory used by the shared selector.
+- `source/SelectedEffect.h`
+  Shared declaration of the selected effect factory used by the shared selector and all effect implementations.
 - `effects/<effect-name>/Effect.cpp`
   Holds one concrete effect implementation.
 - `internal/PatchCppWrapper.cpp`
