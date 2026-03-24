@@ -37,6 +37,7 @@ Current examples:
 - `effects/handmade/flanger/`
 - `effects/handmade/fir_filter_demo/`
 - `effects/handmade/iir_filter_demo/`
+- `effects/handmade/ir_convolver/`
 - `effects/handmade/jfet_overdrive/`
 - `effects/handmade/passthrough/`
 - `effects/handmade/smart_noise_gate/`
@@ -64,6 +65,7 @@ Source:
 - `source/` local patch selector, DSP helpers, and the `Patch.h` wrapper around the upstream SDK
 - `tools/` host runner, demo generator, and QEMU support code
 - `docs/` project notes
+  - `docs/ir-sets.md` documents IR set management and stage-level IR selection
 
 Effect metadata:
 
@@ -75,6 +77,7 @@ JS tool split:
 - `tools/effect_metadata.js` loads effect metadata for any UI or automation layer
 - `tools/host_chain_core.js` is the view-free host-chain model/service layer
 - `tools/generated_chain_core.js` is the view-free generated-chain model/codegen layer
+- `tools/ir_library_core.js` is the view-free IR catalog and IR-set model/service layer
 - `tools/host_chain_console.js` is one console UI on top of those modules
 
 DSP helpers:
@@ -83,10 +86,15 @@ DSP helpers:
 - narrower headers are available for new code:
   - `source/dsp/Utils.h`
   - `source/dsp/BasicFilters.h`
-  - `source/dsp/Modulation.h`
+- `source/dsp/Modulation.h`
+  - `source/dsp/Convolution.h`
+  - `source/dsp/ImpulseResponse.h`
   - `source/dsp/Fir.h`
   - `source/dsp/Iir.h`
   - `source/dsp/EffectBase.h`
+- Convolution support now includes:
+  - `fxdsp::DynamicConvolver`
+  - generated IR asset headers under `build/generated/<effect>/`
 - FIR support now includes:
   - `fxdsp::FirFilter<Taps>`
   - `fxdsp::makeFirLowpass<Taps>()`
@@ -100,6 +108,7 @@ DSP helpers:
 - Example effects:
   - `effects/handmade/fir_filter_demo/`
   - `effects/handmade/iir_filter_demo/`
+  - `effects/handmade/ir_convolver/`
 
 For now, existing effects can keep including `source/dsp/EffectDsp.h`. New effects should prefer the narrower headers they actually use.
 
@@ -108,6 +117,7 @@ Generated artifacts:
 - `build/device/<effect>/` `.elf` and `.endl` device builds
 - `build/host/<effect>/` native Linux host runner
 - `build/generated/<effect>/HostSupport.cpp` build-generated host metadata wrapper
+- `build/generated/<effect>/IrLibrary.cpp` build-generated IR asset data when the effect uses build-time IR assets
 - `build/qemu/bench/<effect>/` Cortex-M7 benchmark image
 - `build/qemu/smoke/` minimal QEMU board smoke test
 
@@ -116,6 +126,9 @@ Test audio:
 - `test/clean/` generated dry reference WAV files
 - `test/outputs/` processed WAV renders
 - `test/inputs/user/` user-provided source material
+- `user/ir/` uploaded impulse response WAV files
+- `user/ir/sets/` optional named IR set definitions for build selection
+- `user/README.md` describes the local user-asset area
 
 Build
 ----------
@@ -136,6 +149,25 @@ List available effects:
 
 ```sh
 make list-effects
+```
+
+List discovered IR WAV files:
+
+```sh
+make list-ir
+```
+
+List named IR sets:
+
+```sh
+make list-ir-sets
+```
+
+Build an IR-based effect with a selected IR set:
+
+```sh
+make host EFFECT=ir_convolver IR_SET=auto
+make EFFECT=ir_convolver IR_SET=my_cab_pack TOOLCHAIN=arm-none-eabi-
 ```
 
 Host test workflow
@@ -210,6 +242,9 @@ Useful commands:
 ```text
 files
 effects
+ir-files
+ir-sets
+ir-set create mesa_mixes
 add auto_wah funk
 add diode_overdrive_circuit bite
 move 2 1
@@ -221,9 +256,12 @@ generate my_chain_effect
 
 The console also supports `save <file.json>` and `load <file.json>` so you can keep reusable test chain setups.
 
-The console is intentionally only a UI shell. If you want to build another frontend later, reuse `tools/host_chain_core.js` and `tools/generated_chain_core.js` instead of scraping console behavior.
+IR set management also lives in the console. You do not need to hand-edit `user/ir/sets/*.json`.
 
-`generate <effect-name> [--force]` uses the current stage order and current effective parameter values as the starting point for a generated composite effect. It then asks for working-buffer allocation, multi-route knob routing, transformed knob macros, and footswitch routing, and writes the generated effect under `effects/generated/<effect-name>/`.
+The console is intentionally only a UI shell. If you want to build another frontend later, reuse `tools/host_chain_core.js` and `tools/generated_chain_core.js` instead of scraping console behavior.
+For IR assets specifically, reuse `tools/ir_library_core.js`.
+
+`generate <effect-name> [--force]` uses the current stage order and current effective parameter values as the starting point for a generated composite effect. It then asks for stage-level IR sets when relevant, working-buffer allocation, multi-route knob routing, transformed knob macros, and footswitch routing, and writes the generated effect under `effects/generated/<effect-name>/`.
 
 Repeated stages are supported. The first instance keeps the base stage name, and later instances use `#2`, `#3`, and so on for routing and action targets.
 
@@ -251,6 +289,19 @@ node tools/generate_chain_effect.js \
   --fixed tape_delay.mix=0.38 \
   --action press=tape_delay.tap_tempo \
   --action hold=toggle:bitcrush
+```
+
+If a stage exposes build-time IR assets, you can select them per stage instance:
+
+```sh
+node tools/generate_chain_effect.js \
+  --force \
+  --name dual_ir_cab \
+  --stages ir_convolver,ir_convolver \
+  --buffer ir_convolver=1024 \
+  --buffer "ir_convolver#2=1024" \
+  --stage-ir-set ir_convolver=mesa_mix_a \
+  --stage-ir-set "ir_convolver#2=mesa_mix_b"
 ```
 
 For repeated stages, use the numbered stage key when routing later instances:
@@ -300,6 +351,35 @@ One hardware control can fan out to multiple stage parameters. Each route can ap
 - `pow_input`: `pow(a, x)`
 
 Host support for both hand-written and generated effects is compiled from `metadata.json` into `build/generated/<effect>/HostSupport.cpp` during host and QEMU builds.
+
+IR asset workflow
+----------
+
+Upload IR WAV files under `user/ir/`. The build pipeline will:
+
+- read PCM16, PCM24, PCM32, or float32 WAV IR files
+- mono-ize stereo IRs
+- resample to 48 kHz
+- trim leading silence
+- truncate to the effect’s configured tap count
+- emit generated C++ asset data into `build/generated/<effect>/`
+
+Create named IR sets with:
+
+```sh
+node tools/create_ir_set.js my_cab_set "relative/path/to/file.wav" "relative/path/to/another.wav"
+```
+
+Or manage them in the console:
+
+```text
+ir-files
+ir-set create my_cab_set
+ir-sets
+ir-set show my_cab_set
+```
+
+The `ir_convolver` effect embeds the selected set into the host and device binaries, exposes the compiled IR catalog through `--list-presets`, and lets knob 1 or the left footswitch cycle among the embedded IRs.
 
 QEMU workflow
 ----------

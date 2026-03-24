@@ -10,6 +10,7 @@ const {
   buildBufferAllocationMap,
   buildFixedValuesFromArgs,
   buildKnobRoutesFromArgs,
+  buildStageAssetSelectionMap,
   createStageInstances,
   discoverEffectMetadata,
   ensureEffectName,
@@ -33,6 +34,7 @@ function parseArgs(argv) {
     knobDefaults: new Map(),
     fixed: new Map(),
     actionRoutes: new Map(),
+    stageIrSets: new Map(),
   };
 
   function pushMultiValue(targetMap, key, value) {
@@ -89,6 +91,11 @@ function parseArgs(argv) {
     if (argument === "--action-route" && index + 1 < argv.length) {
       const [actionKey, target] = argv[++index].split("=");
       pushMultiValue(options.actionRoutes, actionKey, target);
+      continue;
+    }
+    if ((argument === "--stage-ir-set" || argument === "--ir-set") && index + 1 < argv.length) {
+      const [stageSelector, setName] = argv[++index].split("=");
+      options.stageIrSets.set(stageSelector, setName);
       continue;
     }
     fail(`Unknown argument: ${argument}`);
@@ -166,6 +173,7 @@ function buildConfigFromArgs(options, allEffects) {
     knobRoutes: buildKnobRoutesFromArgs(stages, options.knobRoutes),
     fixedValues: buildFixedValuesFromArgs(stages, options.fixed),
     actionRoutes: buildActionRoutesFromArgs(stages, options.actionRoutes),
+    stageAssetSelections: buildStageAssetSelectionMap(stages, options.stageIrSets),
   });
 }
 
@@ -189,6 +197,18 @@ async function buildConfigInteractively(allEffects) {
     }
 
     const stages = createStageInstances(selectedStageNames, allEffects);
+    const stageAssetSelections = new Map();
+    for (const stage of stages) {
+      if (!stage.buildAssets?.irLibrary) {
+        continue;
+      }
+      const setName = await promptText(
+        rl,
+        `IR set for ${stage.stageKey}`,
+        stage.buildAssets.irLibrary.defaultSet ?? "auto",
+      );
+      stageAssetSelections.set(stage.stageKey, { irSet: setName });
+    }
     const bufferAllocations = new Map();
     for (const stage of stages) {
       const minimum = stage.workingBuffer.minFloats ?? 0;
@@ -321,6 +341,7 @@ async function buildConfigInteractively(allEffects) {
       knobRoutes,
       fixedValues,
       actionRoutes,
+      stageAssetSelections,
     });
   } finally {
     rl.close();

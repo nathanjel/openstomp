@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 
-const { loadEffectMetadata } = require("./effect_metadata.js");
+const fs = require("fs");
+const path = require("path");
+
+const { loadEffectMetadata, rootDir } = require("./effect_metadata.js");
 
 function floatLiteral(value) {
   const fixed = Number(value).toFixed(6).replace(/0+$/, "").replace(/\.$/, ".0");
@@ -11,8 +14,22 @@ function renderOptionalFloat(value) {
   return value === null || value === undefined ? "std::nullopt" : floatLiteral(value);
 }
 
+function loadCompiledAssetManifests(effectName) {
+  const generatedDir = path.join(rootDir, "build", "generated", effectName);
+  if (!fs.existsSync(generatedDir)) {
+    return [];
+  }
+
+  return fs
+    .readdirSync(generatedDir)
+    .filter((entry) => /^IrLibraryManifest.*\.json$/.test(entry))
+    .sort((left, right) => left.localeCompare(right))
+    .map((entry) => JSON.parse(fs.readFileSync(path.join(generatedDir, entry), "utf8")));
+}
+
 function renderHostSupport(effectName) {
   const metadata = loadEffectMetadata(effectName);
+  const manifests = loadCompiledAssetManifests(effectName);
 
   const presetLines = metadata.hostPresets.map((preset) => {
     const params = [...preset.params];
@@ -34,6 +51,21 @@ function renderHostSupport(effectName) {
     (parameter) => `      HostEffectParameterInfo{ "${parameter.label}", "${parameter.description}" },`,
   );
 
+  const compiledAssets = manifests.flatMap((manifest) =>
+    (manifest.assets ?? []).map((asset) => ({
+      category: manifest.kind ?? "asset",
+      id: asset.id,
+      label: asset.label,
+      sourcePath: asset.sourcePath ?? "",
+      sampleCount: asset.sampleCount ?? 0,
+    })),
+  );
+  const assetLines = compiledAssets.map(
+    (asset) =>
+      `    { "${asset.category}", "${asset.id}", "${asset.label}", "${asset.sourcePath}", ${asset.sampleCount} },`,
+  );
+  const buildVariant = [...new Set(manifests.map((manifest) => manifest.variantLabel).filter(Boolean))].join(" + ");
+
   return `#include "tools/HostEffectMetadata.h"
 
 namespace
@@ -42,12 +74,18 @@ constexpr HostEffectPreset kPresets[] = {
 ${presetLines.join("\n")}
 };
 
+constexpr HostEffectCompiledAssetInfo kCompiledAssets[] = {
+${assetLines.join("\n")}
+};
+
 constexpr HostEffectMetadata kMetadata = {
     "${metadata.effectName}",
+    "${buildVariant}",
     {
 ${parameterLines.join("\n")}
     },
     kPresets,
+    kCompiledAssets,
 };
 }
 

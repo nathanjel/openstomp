@@ -109,6 +109,9 @@ function parsePresetListing(listingText) {
       inPresetSection = true;
       continue;
     }
+    if (line === "Compiled assets:") {
+      break;
+    }
 
     if (!inPresetSection) {
       continue;
@@ -395,6 +398,17 @@ function buildGeneratedConfigFromSession(session, generatedName, promptApi) {
       session.stages.map((stage) => stage.effectName),
       allComposableEffects,
     );
+    const stageAssetSelections = new Map();
+    for (const stage of stageMetas) {
+      if (!stage.buildAssets?.irLibrary) {
+        continue;
+      }
+      const setName = await promptApi.promptText(
+        `IR set for ${stage.stageKey}`,
+        stage.buildAssets.irLibrary.defaultSet ?? "auto",
+      );
+      stageAssetSelections.set(stage.stageKey, { irSet: setName });
+    }
 
     const bufferAllocations = new Map();
     for (const stage of stageMetas) {
@@ -526,6 +540,7 @@ function buildGeneratedConfigFromSession(session, generatedName, promptApi) {
       fixedValues,
       initialValues: effectiveValues,
       actionRoutes,
+      stageAssetSelections,
     });
   })();
 }

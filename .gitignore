@@ -3,3 +3,13 @@ test/clean/*.wav
 test/outputs/*.wav
 test/inputs/*.wav
 test/inputs/user/*.wav
+user/ir/**
+!user/.gitkeep
+!user/README.md
+!user/ir/
+!user/ir/.gitkeep
+!user/ir/sets/
+!user/ir/sets/.gitkeep
+!user/ir/sets/*.json
+user/**/.DS_Store
+user/**/*:Zone.Identifier

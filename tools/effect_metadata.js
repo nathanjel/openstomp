@@ -181,6 +181,7 @@ function normalizeMetadata(effectName, metadata) {
     name: effectName,
     effectName,
     displayName: metadata.displayName ?? titleCaseFromName(effectName),
+    buildAssets: metadata.buildAssets ?? {},
     workingBuffer: {
       minFloats: metadata.workingBuffer?.minFloats ?? 0,
       defaultFloats: metadata.workingBuffer?.defaultFloats ?? metadata.workingBuffer?.minFloats ?? 0,

@@ -6,6 +6,7 @@ const readline = require("readline/promises");
 const { stdin: input, stdout: output } = require("process");
 
 const hostChain = require("./host_chain_core.js");
+const irLibrary = require("./ir_library_core.js");
 const { summarizeConfig } = require("./generated_chain_core.js");
 
 const isTtyUi = Boolean(input.isTTY && output.isTTY);
@@ -54,6 +55,17 @@ function formatHelpText() {
     "  List candidate input files from test/inputs/user and test/clean.",
     "effects",
     "  List available standalone host effects.",
+    "ir-files",
+    "  List discovered impulse response WAV files under user/ir.",
+    "ir-sets",
+    "  List named IR sets under user/ir/sets.",
+    "ir-set show <name>",
+    "  Show one IR set and its member files.",
+    "ir-set create <name> [file ...]",
+    "ir-set add <name> [file ...]",
+    "ir-set remove <name> [file ...]",
+    "ir-set delete <name>",
+    "  Manage IR sets without editing JSON by hand.",
     "presets <effect|stage-index>",
     "  List presets for an effect name or current stage number.",
     "input <path>",
@@ -93,6 +105,41 @@ function formatEffectsText() {
     .getEffects()
     .map((effect) => `${effect.name.padEnd(24)} ${effect.displayName}`)
     .join("\n");
+}
+
+function formatIrFilesText() {
+  const files = irLibrary.discoverIrCatalog();
+  if (files.length === 0) {
+    return "(no IR WAV files found under user/ir)";
+  }
+
+  return files
+    .map((entry, index) => `${String(index + 1).padStart(2, " ")}. ${entry.relativePath} | score=${entry.score}`)
+    .join("\n");
+}
+
+function formatIrSetsText() {
+  const sets = irLibrary.discoverIrSets();
+  if (sets.length === 0) {
+    return "(no IR sets found under user/ir/sets)";
+  }
+
+  return sets
+    .map((entry) => `${entry.name.padEnd(20)} ${entry.label} | files=${entry.files.length}${entry.description ? ` | ${entry.description}` : ""}`)
+    .join("\n");
+}
+
+function formatIrSetText(setName) {
+  const set = irLibrary.loadIrSet(setName);
+  const lines = [`IR set ${set.name}`, `  label: ${set.label}`];
+  if (set.description) {
+    lines.push(`  description: ${set.description}`);
+  }
+  lines.push("  files:");
+  for (const file of set.files) {
+    lines.push(`    - ${file.path}${file.label ? ` | ${file.label}` : ""}`);
+  }
+  return lines.join("\n");
 }
 
 function formatFilesText() {
@@ -161,7 +208,8 @@ function renderDashboard(session) {
   }
   output.write("\n");
   output.write(`${bold("Commands")}\n`);
-  output.write("  help | show | files | effects | presets <effect|stage>\n");
+  output.write("  help | show | files | effects | ir-files | ir-sets | presets <effect|stage>\n");
+  output.write("  ir-set show <name> | ir-set create|add|remove|delete <name> [...files]\n");
   output.write("  input <path> | output <path> | add <effect> [preset] | insert <index> <effect> [preset]\n");
   output.write("  remove <index> | move <from> <to> | preset <stage> <name|none> | tap <stage> <bpm|none>\n");
   output.write("  param <stage> <param-id|param-idx> <value> | reset-param <stage> <param|all>\n");
@@ -211,6 +259,67 @@ async function promptFloat(rl, label, defaultValue, minimum, maximum) {
   }
 }
 
+async function promptText(rl, label, defaultValue = "") {
+  const suffix = defaultValue !== "" ? ` [${defaultValue}]` : "";
+  const answer = (await rl.question(`${label}${suffix}: `)).trim();
+  return answer === "" ? defaultValue : answer;
+}
+
+async function promptIrSelections(rl, title, entries, allowEmpty = false) {
+  const selected = [];
+  const usedIndexes = new Set();
+
+  for (;;) {
+    output.write(`${title}\n`);
+    for (let index = 0; index < entries.length; index += 1) {
+      const marker = usedIndexes.has(index) ? "*" : " ";
+      output.write(` ${marker} ${index + 1}. ${entries[index]}\n`);
+    }
+    const answer = (await rl.question(`Choose file number${allowEmpty ? " (blank to finish)" : ""}: `)).trim();
+    if (answer === "") {
+      if (allowEmpty || selected.length > 0) {
+        return selected;
+      }
+      output.write("Select at least one file.\n");
+      continue;
+    }
+    const parsed = Number.parseInt(answer, 10);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > entries.length) {
+      output.write("Invalid selection.\n");
+      continue;
+    }
+    const index = parsed - 1;
+    if (usedIndexes.has(index)) {
+      output.write("That file is already selected.\n");
+      continue;
+    }
+    usedIndexes.add(index);
+    selected.push(index);
+  }
+}
+
+async function resolveIrSelections(args, rl, baseEntries = null, allowEmpty = false) {
+  if (args.length > 0) {
+    return args.map((entry) => ({ path: entry }));
+  }
+  if (!rl || !isTtyUi) {
+    fail("Provide one or more IR file paths, or use the interactive TTY console.");
+  }
+
+  const catalog = baseEntries ?? irLibrary.discoverIrCatalog();
+  if (catalog.length === 0) {
+    fail("No IR WAV files are available under user/ir.");
+  }
+
+  const selectedIndexes = await promptIrSelections(
+    rl,
+    "Select IR files",
+    catalog.map((entry) => entry.relativePath),
+    allowEmpty,
+  );
+  return selectedIndexes.map((index) => ({ path: catalog[index].relativePath }));
+}
+
 function tokenizeCommand(line) {
   const matches = line.match(/"[^"]*"|\S+/g) ?? [];
   return matches.map((token) => token.replace(/^"(.*)"$/, "$1"));
@@ -240,6 +349,84 @@ async function executeCommand(session, commandLine, rl = null) {
       setDetail(session, "Effects", formatEffectsText());
       session.statusMessage = "Listed available effects.";
       return true;
+    case "ir-files":
+      setDetail(session, "IR Files", formatIrFilesText());
+      session.statusMessage = "Listed available IR files.";
+      return true;
+    case "ir-sets":
+      setDetail(session, "IR Sets", formatIrSetsText());
+      session.statusMessage = "Listed available IR sets.";
+      return true;
+    case "ir-set":
+      if (args.length < 2) {
+        fail("Usage: ir-set <show|create|add|remove|delete> <name> [file ...]");
+      }
+      switch (args[0]) {
+        case "show":
+          if (args.length !== 2) {
+            fail("Usage: ir-set show <name>");
+          }
+          setDetail(session, "IR Set", formatIrSetText(args[1]));
+          session.statusMessage = `Displayed IR set ${args[1]}.`;
+          return true;
+        case "create":
+          {
+            const name = args[1];
+            const selections = await resolveIrSelections(args.slice(2), rl, null, false);
+            const defaultLabel = name
+              .split("_")
+              .filter(Boolean)
+              .map((part) => part[0].toUpperCase() + part.slice(1))
+              .join(" ");
+            const label = rl && isTtyUi ? await promptText(rl, "IR set label", defaultLabel) : defaultLabel;
+            const description = rl && isTtyUi ? await promptText(rl, "IR set description", "") : "";
+            const saved = irLibrary.saveIrSet({ name, label, description, files: selections });
+            setDetail(session, "IR Set", formatIrSetText(saved.name));
+            session.statusMessage = `Created IR set ${saved.name}.`;
+            return true;
+          }
+        case "add":
+          {
+            const name = args[1];
+            const selections = await resolveIrSelections(args.slice(2), rl, null, false);
+            const saved = irLibrary.addFilesToIrSet(name, selections);
+            setDetail(session, "IR Set", formatIrSetText(saved.name));
+            session.statusMessage = `Added files to IR set ${saved.name}.`;
+            return true;
+          }
+        case "remove":
+          {
+            const name = args[1];
+            let selections = args.slice(2).map((entry) => ({ path: entry }));
+            if (selections.length === 0) {
+              if (!rl || !isTtyUi) {
+                fail("Usage: ir-set remove <name> <file ...>");
+              }
+              const set = irLibrary.loadIrSet(name);
+              const selectedIndexes = await promptIrSelections(
+                rl,
+                `Select files to remove from ${set.name}`,
+                set.files.map((entry) => entry.path),
+                false,
+              );
+              selections = selectedIndexes.map((index) => ({ path: set.files[index].path }));
+            }
+            const saved = irLibrary.removeFilesFromIrSet(name, selections);
+            setDetail(session, "IR Set", formatIrSetText(saved.name));
+            session.statusMessage = `Removed files from IR set ${saved.name}.`;
+            return true;
+          }
+        case "delete":
+          if (args.length !== 2) {
+            fail("Usage: ir-set delete <name>");
+          }
+          irLibrary.deleteIrSet(args[1]);
+          setDetail(session, "IR Sets", formatIrSetsText());
+          session.statusMessage = `Deleted IR set ${args[1]}.`;
+          return true;
+        default:
+          fail("Usage: ir-set <show|create|add|remove|delete> <name> [file ...]");
+      }
     case "presets":
       if (args.length !== 1) {
         fail("Usage: presets <effect-name|stage-index>");
@@ -405,6 +592,7 @@ async function executeCommand(session, commandLine, rl = null) {
           promptChoice: (title, entries, defaultIndex) => promptChoice(rl, title, entries, defaultIndex),
           promptInt: (label, defaultValue, minimum, maximum) => promptInt(rl, label, defaultValue, minimum, maximum),
           promptFloat: (label, defaultValue, minimum, maximum) => promptFloat(rl, label, defaultValue, minimum, maximum),
+          promptText: (label, defaultValue) => promptText(rl, label, defaultValue),
         }, args[1] === "--force");
         setDetail(session, "Generated Chain", summarizeConfig(config));
         session.statusMessage = `Generated composite effect ${args[0]}.`;

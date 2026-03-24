@@ -1,0 +1,82 @@
+{
+  "displayName": "IR Convolver",
+  "workingBuffer": {
+    "minFloats": 1024,
+    "defaultFloats": 1024,
+    "sliceable": true
+  },
+  "buildAssets": {
+    "irLibrary": {
+      "defaultSet": "auto",
+      "defaultAutoCount": 4,
+      "maxTaps": 512,
+      "normalize": "peak",
+      "targetPeak": 0.35,
+      "trimLeadingSilenceDb": -72,
+      "tailFadeSamples": 48
+    }
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "ir_select",
+      "label": "ir select",
+      "description": "Selects among the embedded IR files compiled into this build.",
+      "defaultValue": 0.0
+    },
+    {
+      "paramIdx": 1,
+      "id": "tone",
+      "label": "tone",
+      "description": "Post-convolution brightness from darker cab smoothing to a more open response.",
+      "defaultValue": 0.58
+    },
+    {
+      "paramIdx": 2,
+      "id": "mix",
+      "label": "mix",
+      "description": "Dry and wet balance after the IR filter.",
+      "defaultValue": 1.0
+    }
+  ],
+  "actions": [
+    {
+      "actionIdx": 0,
+      "id": "next_ir",
+      "label": "next ir",
+      "description": "Cycles to the next embedded impulse response."
+    }
+  ],
+  "hostPresets": [
+    {
+      "name": "first",
+      "description": "Use the first compiled IR with a full wet blend.",
+      "params": [
+        0.0,
+        0.52,
+        1.0
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "mid",
+      "description": "Bias toward the middle of the compiled IR set.",
+      "params": [
+        0.45,
+        0.58,
+        1.0
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "last",
+      "description": "Bias toward the last compiled IR with a slightly brighter tone.",
+      "params": [
+        0.95,
+        0.66,
+        1.0
+      ],
+      "tapBpm": null
+    }
+  ]
+}

@@ -605,6 +605,10 @@ const HostEffectPreset* findPresetByName(const HostEffectMetadata& metadata, std
 void printPresetCatalog(Patch& patch, const HostEffectMetadata& metadata)
 {
     std::cout << "Effect: " << metadata.effectName << '\n';
+    if (!metadata.buildVariant.empty())
+    {
+        std::cout << "Build variant: " << metadata.buildVariant << '\n';
+    }
     std::cout << "Parameters:\n";
     for (int paramIdx = 0; paramIdx < endless::kParams; ++paramIdx)
     {
@@ -630,6 +634,28 @@ void printPresetCatalog(Patch& patch, const HostEffectMetadata& metadata)
             {
                 std::cout << "    param " << paramIdx << " = " << *preset.params[paramIdx] << '\n';
             }
+        }
+    }
+
+    if (!metadata.compiledAssets.empty())
+    {
+        std::cout << "Compiled assets:\n";
+        for (const auto& asset : metadata.compiledAssets)
+        {
+            std::cout << "  " << asset.category << ": " << asset.label;
+            if (!asset.id.empty())
+            {
+                std::cout << " | id=" << asset.id;
+            }
+            if (!asset.sourcePath.empty())
+            {
+                std::cout << " | source=" << asset.sourcePath;
+            }
+            if (asset.sampleCount > 0)
+            {
+                std::cout << " | samples=" << asset.sampleCount;
+            }
+            std::cout << '\n';
         }
     }
 }

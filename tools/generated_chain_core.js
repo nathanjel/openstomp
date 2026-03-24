@@ -228,6 +228,21 @@ function buildActionRoutesFromArgs(stages, actionArgs) {
   });
 }
 
+function buildStageAssetSelectionMap(stages, assetArgs) {
+  const selections = new Map();
+  for (const [stageSelector, setName] of assetArgs.entries()) {
+    const stageIndex = findStageBySelector(stages, stageSelector);
+    const stage = stages[stageIndex];
+    if (!stage.buildAssets?.irLibrary) {
+      fail(`Stage "${stage.stageKey}" does not expose build-time IR assets.`);
+    }
+    selections.set(stage.stageKey, {
+      irSet: String(setName),
+    });
+  }
+  return selections;
+}
+
 function finalizeConfig(config) {
   const stageConfigs = [];
   let bufferOffset = 0;
@@ -244,6 +259,7 @@ function finalizeConfig(config) {
       allocatedFloats,
       bufferOffset,
       fixedParameters: [],
+      assetSelection: config.stageAssetSelections?.get(stage.stageKey) ?? null,
     };
     bufferOffset += allocatedFloats;
     stageConfigs.push(stageConfig);
@@ -386,23 +402,6 @@ function generateEffectSource(config, outputDir) {
   lines.push("");
 
   for (const stage of config.stages) {
-    lines.push("#undef FXPATCH_EFFECT_FACTORY_NAME");
-    lines.push(`#define FXPATCH_EFFECT_FACTORY_NAME ${stage.factoryName}`);
-    if ((stage.allocatedFloats ?? 0) > 0) {
-      lines.push(`#define FXPATCH_WORKING_BUFFER_OFFSET ${stage.bufferOffset}`);
-      lines.push(`#define FXPATCH_WORKING_BUFFER_SIZE ${stage.allocatedFloats}`);
-    }
-    const includePath = path.relative(outputDir, path.join(stage.effectDir, "Effect.cpp")).replace(/\\/g, "/");
-    lines.push(`#include "${includePath}"`);
-    if ((stage.allocatedFloats ?? 0) > 0) {
-      lines.push("#undef FXPATCH_WORKING_BUFFER_SIZE");
-      lines.push("#undef FXPATCH_WORKING_BUFFER_OFFSET");
-    }
-    lines.push("#undef FXPATCH_EFFECT_FACTORY_NAME");
-    lines.push("");
-  }
-
-  for (const stage of config.stages) {
     lines.push(`Patch* ${stage.factoryName}();`);
   }
 
@@ -471,6 +470,7 @@ function generateEffectSource(config, outputDir) {
   lines.push("");
   lines.push("    void setParamValue(int paramIdx, float value) override");
   lines.push("    {");
+  lines.push("        (void)value;");
   lines.push("        switch (paramIdx)");
   lines.push("        {");
   for (let knobIndex = 0; knobIndex < knobIds.length; knobIndex += 1) {
@@ -543,6 +543,37 @@ function generateEffectSource(config, outputDir) {
   lines.push("    static GeneratedChainEffect effect;");
   lines.push("    return &effect;");
   lines.push("}");
+  lines.push("");
+  return lines.join("\n");
+}
+
+function generateStageWrapperSource(stage, outputDir) {
+  const lines = [];
+  lines.push("#undef FXPATCH_EFFECT_FACTORY_NAME");
+  lines.push(`#define FXPATCH_EFFECT_FACTORY_NAME ${stage.factoryName}`);
+  if ((stage.allocatedFloats ?? 0) > 0) {
+    lines.push(`#define FXPATCH_WORKING_BUFFER_OFFSET ${stage.bufferOffset}`);
+    lines.push(`#define FXPATCH_WORKING_BUFFER_SIZE ${stage.allocatedFloats}`);
+  }
+  if (stage.buildAssets?.irLibrary) {
+    lines.push(`#define FXPATCH_IR_LIBRARY_HEADER "IrLibrary_stage${stage.stageIndex}.h"`);
+    lines.push(`#define FXPATCH_IR_LIBRARY_GET_ASSETS getGeneratedIrAssets_stage${stage.stageIndex}`);
+    lines.push(`#define FXPATCH_IR_LIBRARY_GET_VARIANT getGeneratedIrVariant_stage${stage.stageIndex}`);
+    lines.push(`#define FXPATCH_IR_LIBRARY_GET_MAX_TAPS getGeneratedIrMaxTapCount_stage${stage.stageIndex}`);
+  }
+  const includePath = path.relative(outputDir, path.join(stage.effectDir, "Effect.cpp")).replace(/\\/g, "/");
+  lines.push(`#include "${includePath}"`);
+  if (stage.buildAssets?.irLibrary) {
+    lines.push("#undef FXPATCH_IR_LIBRARY_GET_MAX_TAPS");
+    lines.push("#undef FXPATCH_IR_LIBRARY_GET_VARIANT");
+    lines.push("#undef FXPATCH_IR_LIBRARY_GET_ASSETS");
+    lines.push("#undef FXPATCH_IR_LIBRARY_HEADER");
+  }
+  if ((stage.allocatedFloats ?? 0) > 0) {
+    lines.push("#undef FXPATCH_WORKING_BUFFER_SIZE");
+    lines.push("#undef FXPATCH_WORKING_BUFFER_OFFSET");
+  }
+  lines.push("#undef FXPATCH_EFFECT_FACTORY_NAME");
   lines.push("");
   return lines.join("\n");
 }
@@ -623,6 +654,7 @@ function generateChainConfigJson(config) {
         stageKey: stage.stageKey,
         allocatedFloats: stage.allocatedFloats,
         bufferOffset: stage.bufferOffset,
+        assetSelection: stage.assetSelection,
       })),
       knobs: knobIds.reduce((result, knobId, knobIndex) => {
         result[knobId] = {
@@ -669,13 +701,17 @@ function writeGeneratedEffect(config, force) {
   fs.writeFileSync(path.join(effectDir, "chain.json"), generateChainConfigJson(config));
   fs.writeFileSync(path.join(effectDir, "Effect.h"), generateEffectHeader());
   fs.writeFileSync(path.join(effectDir, "Effect.cpp"), generateEffectSource(config, effectDir));
+  for (const stage of config.stages) {
+    fs.writeFileSync(path.join(effectDir, stage.wrapperSourceName), generateStageWrapperSource(stage, effectDir));
+  }
 }
 
 function printSummary(output, config) {
   output.write(`Generated effect: ${config.name}\n`);
   output.write("Stages:\n");
   for (const stage of config.stages) {
-    output.write(`  - ${stage.stageKey} (${stage.effectName}) | buffer=${stage.allocatedFloats} floats | offset=${stage.bufferOffset}\n`);
+    const assetText = stage.assetSelection?.irSet ? ` | ir-set=${stage.assetSelection.irSet}` : "";
+    output.write(`  - ${stage.stageKey} (${stage.effectName}) | buffer=${stage.allocatedFloats} floats | offset=${stage.bufferOffset}${assetText}\n`);
   }
   output.write("Knobs:\n");
   for (let knobIndex = 0; knobIndex < knobIds.length; knobIndex += 1) {
@@ -705,6 +741,7 @@ module.exports = {
   buildFixedValuesFromArgs,
   buildKnobDefaultMap,
   buildKnobRoutesFromArgs,
+  buildStageAssetSelectionMap,
   createStageInstances,
   discoverEffectMetadata,
   ensureEffectName,

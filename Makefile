@@ -1,6 +1,7 @@
 TOOLCHAIN ?= arm-none-eabi-
 CUSTOM_COMPILER_OPTIONS ?=
 PATCH_LOAD_ADDR ?= 0x80000000
+IR_SET ?= auto
 POLYEND_SDK_DIR := vendor/polyend-sdk
 LOCAL_EFFECTS_ROOT := effects
 AVAILABLE_EFFECT_DIRS := $(shell find $(LOCAL_EFFECTS_ROOT) -mindepth 2 -maxdepth 2 -type d | sort)
@@ -59,6 +60,9 @@ ARM_BENCH_BUILD_DIR := $(ARM_BENCH_BUILD_ROOT)/$(EFFECT)
 QEMU_SMOKE_BUILD_DIR := $(QEMU_BUILD_ROOT)/smoke
 
 GENERATED_HOST_SUPPORT_CPP := $(GENERATED_EFFECT_BUILD_DIR)/HostSupport.cpp
+GENERATED_IR_LIBRARY_CPP := $(GENERATED_EFFECT_BUILD_DIR)/IrLibrary.cpp
+GENERATED_IR_LIBRARY_H := $(GENERATED_EFFECT_BUILD_DIR)/IrLibrary.h
+GENERATED_IR_MANIFEST_JSON := $(GENERATED_EFFECT_BUILD_DIR)/IrLibraryManifest.json
 
 COMMON_FLAGS := -Wall -Wextra -Werror -fno-builtin -fno-common -ffunction-sections -fdata-sections \
                 -fsingle-precision-constant -g -mfloat-abi=hard -mthumb \
@@ -71,18 +75,19 @@ CFLAGS := $(COMMON_FLAGS) -std=c11 $(CUSTOM_COMPILER_OPTIONS)
 CXXFLAGS := $(COMMON_FLAGS) -std=c++20 -includecstdint -felide-constructors -Wno-psabi -fno-exceptions -fno-rtti $(EFFECT_SELECTION_FLAGS) $(CUSTOM_COMPILER_OPTIONS)
 HOST_CXXFLAGS := -Wall -Wextra -Werror -O2 -g -std=c++20 -fno-rtti $(EFFECT_SELECTION_FLAGS) $(HOST_MPG123_CFLAGS)
 
-INCLUDES := -I. -Isource -I$(POLYEND_SDK_DIR)/source -I$(POLYEND_SDK_DIR)/internal
+INCLUDES := -I. -Isource -I$(POLYEND_SDK_DIR)/source -I$(POLYEND_SDK_DIR)/internal -I$(GENERATED_EFFECT_BUILD_DIR)
 
 SRC_C := $(POLYEND_SDK_DIR)/internal/patch_main.c
 SRC_CPP := $(wildcard source/*.cpp)
 SRC_CPP += $(POLYEND_SDK_DIR)/internal/PatchCppWrapper.cpp
 SRC_CPP += $(EFFECT_CPP)
 SRC_CPP += $(EFFECT_LOCAL_CPP)
+SRC_CPP += $(GENERATED_IR_LIBRARY_CPP)
 OBJ := $(patsubst %.c,$(BUILD_DIR)/%.o,$(SRC_C)) $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(SRC_CPP))
-HOST_SRC_CPP := tools/host_runner.cpp $(wildcard source/*.cpp) $(EFFECT_CPP) $(EFFECT_LOCAL_CPP) $(GENERATED_HOST_SUPPORT_CPP)
+HOST_SRC_CPP := tools/host_runner.cpp $(wildcard source/*.cpp) $(EFFECT_CPP) $(EFFECT_LOCAL_CPP) $(GENERATED_HOST_SUPPORT_CPP) $(GENERATED_IR_LIBRARY_CPP)
 HOST_OBJ := $(patsubst %.cpp,$(HOST_BUILD_DIR)/%.o,$(HOST_SRC_CPP))
 ARM_BENCH_SRC_C := tools/arm_benchmark_startup.c
-ARM_BENCH_SRC_CPP := tools/arm_benchmark.cpp $(wildcard source/*.cpp) $(EFFECT_CPP) $(EFFECT_LOCAL_CPP) $(GENERATED_HOST_SUPPORT_CPP)
+ARM_BENCH_SRC_CPP := tools/arm_benchmark.cpp $(wildcard source/*.cpp) $(EFFECT_CPP) $(EFFECT_LOCAL_CPP) $(GENERATED_HOST_SUPPORT_CPP) $(GENERATED_IR_LIBRARY_CPP)
 ARM_BENCH_OBJ := $(patsubst %.c,$(ARM_BENCH_BUILD_DIR)/%.o,$(ARM_BENCH_SRC_C)) $(patsubst %.cpp,$(ARM_BENCH_BUILD_DIR)/%.o,$(ARM_BENCH_SRC_CPP))
 
 LDFLAGS = -nostartfiles --specs=nosys.specs -Wl,-gc-sections -T $(POLYEND_SDK_DIR)/internal/patch_imx.ld \
@@ -154,9 +159,16 @@ demos:
 list-effects:
 	@printf '%s\n' $(AVAILABLE_EFFECTS)
 
+list-ir:
+	@node tools/list_ir.js
+
+list-ir-sets:
+	@node tools/list_ir.js sets
+
 help:
 	@echo "Available effects: $(AVAILABLE_EFFECTS)"
 	@echo "Build one effect: make EFFECT=<name> TOOLCHAIN=<prefix>"
+	@echo "Select IR build set for IR-capable effects: make EFFECT=<name> IR_SET=<set-name|auto>"
 	@echo "Build multiple effects: make EFFECTS=\"$(AVAILABLE_EFFECTS)\" TOOLCHAIN=<prefix>"
 	@echo "Build host runner: make host EFFECT=<name>"
 	@echo "Build all host runners: make host-all"
@@ -166,6 +178,8 @@ help:
 	@echo "Run QEMU smoke test: make qemu-smoke"
 	@echo "Render demo audio: make demo EFFECT=<name> PATTERN=<mixed|notes|beats> PRESET=<optional>"
 	@echo "Render all demo patterns: make demos EFFECT=<name> PRESET=<optional>"
+	@echo "List discovered IR files: make list-ir"
+	@echo "List named IR sets: make list-ir-sets"
 	@echo "Device artifacts: build/device/<effect>/"
 	@echo "Host artifacts: build/host/<effect>/"
 	@echo "QEMU artifacts: build/qemu/"
@@ -175,11 +189,11 @@ $(BUILD_DIR)/%.o: %.c | $(BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
 	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
 
-$(BUILD_DIR)/%.o: %.cpp | $(BUILD_DIR)
+$(BUILD_DIR)/%.o: %.cpp $(GENERATED_IR_LIBRARY_H) | $(BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
 
-$(HOST_BUILD_DIR)/%.o: %.cpp | $(HOST_BUILD_DIR)
+$(HOST_BUILD_DIR)/%.o: %.cpp $(GENERATED_IR_LIBRARY_H) | $(HOST_BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
 	$(HOST_CXX) $(HOST_CXXFLAGS) $(INCLUDES) -c $< -o $@
 
@@ -187,7 +201,7 @@ $(ARM_BENCH_BUILD_DIR)/%.o: %.c | $(ARM_BENCH_BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
 	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
 
-$(ARM_BENCH_BUILD_DIR)/%.o: %.cpp | $(ARM_BENCH_BUILD_DIR)
+$(ARM_BENCH_BUILD_DIR)/%.o: %.cpp $(GENERATED_IR_LIBRARY_H) | $(ARM_BENCH_BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
 
@@ -208,7 +222,14 @@ $(QEMU_SMOKE_ELF): tools/qemu_smoke.cpp tools/qemu_smoke_startup.c tools/qemu_sm
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -c tools/qemu_smoke.cpp -o $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke.o
 	$(LD) $(CXXFLAGS) $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke_startup.o $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke.o -o $@ -nostartfiles --specs=nosys.specs -T tools/qemu_smoke.ld -Wl,--start-group -lc -lm -lgcc -Wl,--end-group
 
-$(GENERATED_HOST_SUPPORT_CPP): $(EFFECT_METADATA_JSON) tools/render_host_support.js tools/effect_metadata.js | $(GENERATED_EFFECT_BUILD_DIR)
+$(GENERATED_IR_MANIFEST_JSON): $(EFFECT_METADATA_JSON) tools/render_ir_library.js tools/ir_library_core.js tools/effect_metadata.js | $(GENERATED_EFFECT_BUILD_DIR)
+	node tools/render_ir_library.js $(EFFECT) $(GENERATED_EFFECT_BUILD_DIR) main $(IR_SET)
+
+$(GENERATED_IR_LIBRARY_CPP): $(GENERATED_IR_MANIFEST_JSON)
+
+$(GENERATED_IR_LIBRARY_H): $(GENERATED_IR_MANIFEST_JSON)
+
+$(GENERATED_HOST_SUPPORT_CPP): $(EFFECT_METADATA_JSON) $(GENERATED_IR_MANIFEST_JSON) tools/render_host_support.js tools/effect_metadata.js | $(GENERATED_EFFECT_BUILD_DIR)
 	node tools/render_host_support.js $(EFFECT) > $@
 
 $(BUILD_DIR):
@@ -233,4 +254,4 @@ else
 	$(RM) $(BUILD_ROOT)
 endif
 
-.PHONY: all arm-bench build-% clean demo demos help host host-all host-build-% list-effects qemu-bench qemu-smoke qemu-smoke-build
+.PHONY: all arm-bench build-% clean demo demos help host host-all host-build-% list-effects list-ir list-ir-sets qemu-bench qemu-smoke qemu-smoke-build
