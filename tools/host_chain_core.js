@@ -7,8 +7,10 @@ const chainCore = require("./generated_chain_core.js");
 
 const buildHostRoot = path.join(rootDir, "build", "host");
 const chainBuildRoot = path.join(rootDir, "build", "chain_console");
+const hostVariantRoot = path.join(chainBuildRoot, "host_variants");
 const testOutputDir = path.join(rootDir, "test", "outputs");
 const inputSearchRoots = [
+  path.join(rootDir, "user", "test-inputs"),
   path.join(rootDir, "test", "inputs", "user"),
   path.join(rootDir, "test", "clean"),
 ];
@@ -50,7 +52,44 @@ function hostBinaryPath(effectName) {
   return path.join(buildHostRoot, effectName, "fxpatch-host");
 }
 
-function ensureHostBinary(effectName, stdio = "inherit") {
+function variantSuffix(value) {
+  return String(value)
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toLowerCase();
+}
+
+function hostBinaryVariantPath(effectName, irSet) {
+  return path.join(hostVariantRoot, `${effectName}__${variantSuffix(irSet) || "default"}`, "fxpatch-host");
+}
+
+function ensureHostBinary(effectName, options = {}) {
+  const stdio = options.stdio ?? "inherit";
+  const irSet = options.irSet ?? null;
+  const effect = getEffect(effectName);
+  const supportsIrLibrary = Boolean(effect.buildAssets?.irLibrary);
+
+  if (supportsIrLibrary && irSet !== null) {
+    const variantPath = hostBinaryVariantPath(effectName, irSet);
+    if (fs.existsSync(variantPath)) {
+      return variantPath;
+    }
+
+    const result = spawnSync("make", ["host", `EFFECT=${effectName}`, `IR_SET=${irSet}`], {
+      cwd: rootDir,
+      stdio,
+    });
+
+    const builtBinaryPath = hostBinaryPath(effectName);
+    if (result.status !== 0 || !fs.existsSync(builtBinaryPath)) {
+      fail(`Failed to build host binary for "${effectName}" with IR set "${irSet}".`);
+    }
+
+    ensureDirectory(path.dirname(variantPath));
+    fs.copyFileSync(builtBinaryPath, variantPath);
+    return variantPath;
+  }
+
   const binaryPath = hostBinaryPath(effectName);
   if (fs.existsSync(binaryPath)) {
     return binaryPath;
@@ -73,7 +112,7 @@ function shellQuote(value) {
 }
 
 function runHostBinary(effectName, args, options = {}) {
-  const binaryPath = ensureHostBinary(effectName, options.stdio ?? "inherit");
+  const binaryPath = ensureHostBinary(effectName, options);
   const command = [shellQuote(binaryPath), ...args.map(shellQuote)].join(" ");
   const result = spawnSync("/bin/bash", ["-lc", command], {
     cwd: rootDir,
@@ -179,16 +218,18 @@ function cloneStage(stage) {
     presetName: stage.presetName,
     tapBpm: stage.tapBpm,
     paramOverrides: new Map(stage.paramOverrides),
+    assetSelection: stage.assetSelection ? { ...stage.assetSelection } : null,
   };
 }
 
 function createStage(effectName, presetName = null) {
-  getEffect(effectName);
+  const effect = getEffect(effectName);
   return {
     effectName,
     presetName,
     tapBpm: null,
     paramOverrides: new Map(),
+    assetSelection: effect.buildAssets?.irLibrary ? { irSet: effect.buildAssets.irLibrary.defaultSet ?? "auto" } : null,
   };
 }
 
@@ -308,6 +349,7 @@ function serializeSession(session) {
       presetName: stage.presetName,
       tapBpm: stage.tapBpm,
       paramOverrides: Object.fromEntries(stage.paramOverrides.entries()),
+      assetSelection: stage.assetSelection,
     })),
   };
 }
@@ -316,14 +358,18 @@ function loadSessionFromObject(serialized) {
   const nextSession = createSession();
   nextSession.inputPath = serialized.inputPath ?? "";
   nextSession.outputPath = serialized.outputPath ?? "";
-  nextSession.stages = (serialized.stages ?? []).map((entry) => ({
-    effectName: entry.effectName,
-    presetName: entry.presetName ?? null,
-    tapBpm: entry.tapBpm ?? null,
-    paramOverrides: new Map(
-      Object.entries(entry.paramOverrides ?? {}).map(([paramIdx, value]) => [Number.parseInt(paramIdx, 10), Number(value)]),
-    ),
-  }));
+  nextSession.stages = (serialized.stages ?? []).map((entry) => {
+    const effect = getEffect(entry.effectName);
+    return {
+      effectName: entry.effectName,
+      presetName: entry.presetName ?? null,
+      tapBpm: entry.tapBpm ?? null,
+      paramOverrides: new Map(
+        Object.entries(entry.paramOverrides ?? {}).map(([paramIdx, value]) => [Number.parseInt(paramIdx, 10), Number(value)]),
+      ),
+      assetSelection: entry.assetSelection ?? (effect.buildAssets?.irLibrary ? { irSet: effect.buildAssets.irLibrary.defaultSet ?? "auto" } : null),
+    };
+  });
   return nextSession;
 }
 
@@ -366,7 +412,9 @@ function renderSession(session) {
     }
     args.push("--input", currentInputPath, "--output", stageOutputPath);
 
-    const runResult = runHostBinary(stage.effectName, args);
+    const runResult = runHostBinary(stage.effectName, args, {
+      irSet: stage.assetSelection?.irSet ?? null,
+    });
     if (runResult.status !== 0) {
       const outputText = [runResult.stdout, runResult.stderr].filter(Boolean).join("\n").trim();
       fail(`Stage ${stageIndex + 1} (${effect.name}) failed.\n${outputText}`);
@@ -399,13 +447,15 @@ function buildGeneratedConfigFromSession(session, generatedName, promptApi) {
       allComposableEffects,
     );
     const stageAssetSelections = new Map();
-    for (const stage of stageMetas) {
+    for (let stageIndex = 0; stageIndex < stageMetas.length; stageIndex += 1) {
+      const stage = stageMetas[stageIndex];
       if (!stage.buildAssets?.irLibrary) {
         continue;
       }
+      const sessionStage = session.stages[stageIndex];
       const setName = await promptApi.promptText(
         `IR set for ${stage.stageKey}`,
-        stage.buildAssets.irLibrary.defaultSet ?? "auto",
+        sessionStage.assetSelection?.irSet ?? stage.buildAssets.irLibrary.defaultSet ?? "auto",
       );
       stageAssetSelections.set(stage.stageKey, { irSet: setName });
     }

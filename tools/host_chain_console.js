@@ -52,7 +52,7 @@ function formatHelpText() {
     "help",
     "  Show the command list.",
     "files",
-    "  List candidate input files from test/inputs/user and test/clean.",
+    "  List candidate input files from user/test-inputs, test/inputs/user, and test/clean.",
     "effects",
     "  List available standalone host effects.",
     "ir-files",
@@ -80,7 +80,9 @@ function formatHelpText() {
     "  Delete or reorder stages.",
     "preset <stage> <preset-name|none>",
     "tap <stage> <bpm|none>",
+    "stage-ir-set <stage> <set-name|auto|none>",
     "  Change the preset or tap tempo for one stage.",
+    "  Assign a named IR set to one IR-capable stage for render/generate.",
     "param <stage> <param-id|param-idx> <value>",
     "reset-param <stage> <param-id|param-idx|all>",
     "  Override or clear explicit parameter overrides on one stage.",
@@ -176,6 +178,24 @@ function formatPresetsText(target, session) {
   return lines.join("\n");
 }
 
+function formatStageIrText(session, target) {
+  const { stage } = hostChain.findStage(session, hostChain.parseStageIndex(target, session.stages.length));
+  const effect = hostChain.getEffect(stage.effectName);
+  if (!effect.buildAssets?.irLibrary) {
+    fail(`Stage ${target} (${effect.name}) does not expose build-time IR sets.`);
+  }
+
+  const currentSet = stage.assetSelection?.irSet ?? effect.buildAssets.irLibrary.defaultSet ?? "auto";
+  const setLines = irLibrary.discoverIrSets().map((entry) => `  - ${entry.name}: ${entry.label}`);
+  return [
+    `IR assignment for stage ${target} (${effect.name})`,
+    `  current: ${currentSet}`,
+    "  available sets:",
+    ...(setLines.length > 0 ? setLines : ["  - (no named IR sets found)"]),
+    "  special values: auto, none",
+  ].join("\n");
+}
+
 function summarizeStage(stage, oneBasedIndex) {
   const effect = hostChain.getEffect(stage.effectName);
   const effectiveParams = hostChain.getEffectiveParameters(stage);
@@ -185,7 +205,8 @@ function summarizeStage(stage, oneBasedIndex) {
     .join("  ");
   const presetSummary = stage.presetName ? ` preset=${stage.presetName}` : "";
   const tapSummary = tapBpm !== null ? ` tap=${tapBpm}` : "";
-  return `${oneBasedIndex}. ${tone(effect.name, colors.cyan)}${presetSummary}${tapSummary}\n   ${paramSummary}`;
+  const irSummary = stage.assetSelection?.irSet ? ` ir=${stage.assetSelection.irSet}` : "";
+  return `${oneBasedIndex}. ${tone(effect.name, colors.cyan)}${presetSummary}${tapSummary}${irSummary}\n   ${paramSummary}`;
 }
 
 function renderDashboard(session) {
@@ -212,6 +233,7 @@ function renderDashboard(session) {
   output.write("  ir-set show <name> | ir-set create|add|remove|delete <name> [...files]\n");
   output.write("  input <path> | output <path> | add <effect> [preset] | insert <index> <effect> [preset]\n");
   output.write("  remove <index> | move <from> <to> | preset <stage> <name|none> | tap <stage> <bpm|none>\n");
+  output.write("  stage-ir-set <stage> <set-name|auto|none>\n");
   output.write("  param <stage> <param-id|param-idx> <value> | reset-param <stage> <param|all>\n");
   output.write("  build <effect|all> | render [output.wav] | generate <effect> [--force]\n");
   output.write("  save <file.json> | load <file.json> | clear | quit\n\n");
@@ -526,6 +548,33 @@ async function executeCommand(session, commandLine, rl = null) {
           stage.tapBpm = bpm;
         }
         session.statusMessage = `Updated tap tempo on stage ${args[0]}.`;
+      }
+      return true;
+    case "stage-ir-set":
+      if (args.length < 1 || args.length > 2) {
+        fail("Usage: stage-ir-set <stage> <set-name|auto|none>");
+      }
+      {
+        const { stage } = hostChain.findStage(session, hostChain.parseStageIndex(args[0], session.stages.length));
+        const effect = hostChain.getEffect(stage.effectName);
+        if (!effect.buildAssets?.irLibrary) {
+          fail(`Stage ${args[0]} (${effect.name}) does not expose build-time IR sets.`);
+        }
+        if (args.length === 1) {
+          setDetail(session, "Stage IR Set", formatStageIrText(session, args[0]));
+          session.statusMessage = `Displayed IR-set assignment for stage ${args[0]}.`;
+          return true;
+        }
+        if (args[1] === "none") {
+          stage.assetSelection = null;
+        } else if (args[1] === "auto") {
+          stage.assetSelection = { irSet: "auto" };
+        } else {
+          const set = irLibrary.loadIrSet(args[1]);
+          stage.assetSelection = { irSet: set.name };
+        }
+        setDetail(session, "Stage IR Set", formatStageIrText(session, args[0]));
+        session.statusMessage = `Updated IR set on stage ${args[0]}.`;
       }
       return true;
     case "param":

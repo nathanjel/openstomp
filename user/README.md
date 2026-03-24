@@ -6,6 +6,7 @@ This folder is for local, user-supplied assets that should not be mixed into the
 Layout
 ----------
 
+- `user/test-inputs/` local source audio used for host rendering and console experiments
 - `user/ir/` uploaded impulse response WAV files
 - `user/ir/sets/` named IR set definitions used by the IR build pipeline
 
@@ -13,6 +14,7 @@ Git behavior
 ----------
 
 - raw IR uploads under `user/ir/` are ignored by default
+- local test-input audio under `user/test-inputs/` is ignored by default
 - `.gitkeep` placeholders are kept so the folder structure exists in a fresh clone
 - `user/ir/sets/*.json` is not ignored, so named set definitions can be committed if you want to share them
 

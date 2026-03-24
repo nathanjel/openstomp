@@ -1,0 +1,64 @@
+{
+  "displayName": "Tremolo",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "amount",
+      "label": "amount",
+      "description": "Depth and chop of the volume modulation.",
+      "defaultValue": 0.52
+    },
+    {
+      "paramIdx": 1,
+      "id": "speed",
+      "label": "speed",
+      "description": "LFO rate from slow sway to fast pulse.",
+      "defaultValue": 0.3
+    },
+    {
+      "paramIdx": 2,
+      "id": "mix",
+      "label": "mix",
+      "description": "Dry and tremolo blend.",
+      "defaultValue": 0.9
+    }
+  ],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "amp",
+      "description": "Classic amp tremolo with a rounded sway.",
+      "params": [
+        0.68,
+        0.2,
+        1.0
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "pulse",
+      "description": "Sharper rhythmic chop.",
+      "params": [
+        0.9,
+        0.48,
+        1.0
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "drift",
+      "description": "Slow, deeper movement.",
+      "params": [
+        0.8,
+        0.08,
+        1.0
+      ],
+      "tapBpm": null
+    }
+  ]
+}

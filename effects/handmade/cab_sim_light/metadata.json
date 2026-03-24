@@ -1,0 +1,64 @@
+{
+  "displayName": "Cab Sim Light",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "amount",
+      "label": "amount",
+      "description": "Cab resonance and speaker character intensity.",
+      "defaultValue": 0.62
+    },
+    {
+      "paramIdx": 1,
+      "id": "tone",
+      "label": "tone",
+      "description": "Brightness from darker closed-back voicing to a more open top end.",
+      "defaultValue": 0.46
+    },
+    {
+      "paramIdx": 2,
+      "id": "mix",
+      "label": "mix",
+      "description": "Dry and cab-sim blend.",
+      "defaultValue": 1.0
+    }
+  ],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "combo",
+      "description": "Balanced small-cab voicing with gentle top rolloff.",
+      "params": [
+        0.48,
+        0.52,
+        1.0
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "stack",
+      "description": "Bigger low resonance with a darker, tighter top end.",
+      "params": [
+        0.78,
+        0.34,
+        1.0
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "bright",
+      "description": "Lighter cabinet contour with a more open bite.",
+      "params": [
+        0.38,
+        0.68,
+        0.92
+      ],
+      "tapBpm": null
+    }
+  ]
+}

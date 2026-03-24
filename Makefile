@@ -8,6 +8,13 @@ AVAILABLE_EFFECT_DIRS := $(shell find $(LOCAL_EFFECTS_ROOT) -mindepth 2 -maxdept
 AVAILABLE_EFFECTS := $(sort $(notdir $(AVAILABLE_EFFECT_DIRS)))
 EFFECT ?= $(firstword $(AVAILABLE_EFFECTS))
 EFFECTS ?= $(EFFECT)
+ifeq ($(origin EFFECTS),command line)
+ALL_EFFECTS := $(EFFECTS)
+else ifeq ($(origin EFFECT),command line)
+ALL_EFFECTS := $(EFFECT)
+else
+ALL_EFFECTS := $(AVAILABLE_EFFECTS)
+endif
 PATCH_NAME ?= $(EFFECT)
 MATCHING_EFFECT_DIRS := $(shell find $(LOCAL_EFFECTS_ROOT) -mindepth 2 -maxdepth 2 -type d -name "$(EFFECT)" | sort)
 EFFECT_DIR := $(firstword $(MATCHING_EFFECT_DIRS))
@@ -117,8 +124,8 @@ HOST_BIN := $(HOST_BUILD_DIR)/fxpatch-host
 ARM_BENCH_ELF := $(ARM_BENCH_BUILD_DIR)/fxpatch-arm-bench.elf
 QEMU_SMOKE_ELF := $(QEMU_SMOKE_BUILD_DIR)/qemu-smoke.elf
 
-ifneq ($(words $(EFFECTS)),1)
-all: $(foreach effect,$(EFFECTS),build-$(effect))
+ifneq ($(words $(ALL_EFFECTS)),1)
+all: $(foreach effect,$(ALL_EFFECTS),build-$(effect))
 else
 all: $(PATCH_BIN)
 endif
@@ -169,6 +176,7 @@ help:
 	@echo "Available effects: $(AVAILABLE_EFFECTS)"
 	@echo "Build one effect: make EFFECT=<name> TOOLCHAIN=<prefix>"
 	@echo "Select IR build set for IR-capable effects: make EFFECT=<name> IR_SET=<set-name|auto>"
+	@echo "Build all device patches: make all TOOLCHAIN=<prefix>"
 	@echo "Build multiple effects: make EFFECTS=\"$(AVAILABLE_EFFECTS)\" TOOLCHAIN=<prefix>"
 	@echo "Build host runner: make host EFFECT=<name>"
 	@echo "Build all host runners: make host-all"
@@ -183,7 +191,7 @@ help:
 	@echo "Device artifacts: build/device/<effect>/"
 	@echo "Host artifacts: build/host/<effect>/"
 	@echo "QEMU artifacts: build/qemu/"
-	@echo "Test audio: test/clean/, test/outputs/, test/inputs/user/"
+	@echo "Test audio: test/clean/, test/outputs/, user/test-inputs/, test/inputs/user/"
 
 $(BUILD_DIR)/%.o: %.c | $(BUILD_DIR)
 	@$(MKDIR) $(call FIX_PATH,$(dir $@)) 2>$(NULL_DEVICE) || exit 0

@@ -65,6 +65,12 @@ function renderHostSupport(effectName) {
       `    { "${asset.category}", "${asset.id}", "${asset.label}", "${asset.sourcePath}", ${asset.sampleCount} },`,
   );
   const buildVariant = [...new Set(manifests.map((manifest) => manifest.variantLabel).filter(Boolean))].join(" + ");
+  const presetSpan = metadata.hostPresets.length > 0
+    ? `std::span<const HostEffectPreset>(kPresets, ${metadata.hostPresets.length})`
+    : "std::span<const HostEffectPreset>()";
+  const assetSpan = compiledAssets.length > 0
+    ? `std::span<const HostEffectCompiledAssetInfo>(kCompiledAssets, ${compiledAssets.length})`
+    : "std::span<const HostEffectCompiledAssetInfo>()";
 
   return `#include "tools/HostEffectMetadata.h"
 
@@ -84,8 +90,8 @@ constexpr HostEffectMetadata kMetadata = {
     {
 ${parameterLines.join("\n")}
     },
-    kPresets,
-    kCompiledAssets,
+    ${presetSpan},
+    ${assetSpan},
 };
 }
 

@@ -31,18 +31,21 @@ Current examples:
 
 - `effects/handmade/auto_wah/`
 - `effects/handmade/bitcrush/`
+- `effects/handmade/cab_sim_light/`
 - `effects/handmade/chorus/`
 - `effects/handmade/diode_overdrive/`
 - `effects/handmade/diode_overdrive_circuit/`
 - `effects/handmade/flanger/`
 - `effects/handmade/fir_filter_demo/`
 - `effects/handmade/iir_filter_demo/`
+- `effects/handmade/phaser/`
 - `effects/handmade/ir_convolver/`
 - `effects/handmade/jfet_overdrive/`
 - `effects/handmade/passthrough/`
 - `effects/handmade/smart_noise_gate/`
 - `effects/handmade/tape_delay/`
 - `effects/handmade/tone_shaper/`
+- `effects/handmade/tremolo/`
 - `effects/handmade/tube_overdrive/`
 - `effects/generated/tape_delay_bitcrush/`
 
@@ -125,7 +128,8 @@ Test audio:
 
 - `test/clean/` generated dry reference WAV files
 - `test/outputs/` processed WAV renders
-- `test/inputs/user/` user-provided source material
+- `user/test-inputs/` user-provided source material
+- `test/inputs/user/` legacy user-input location still supported by the host tools
 - `user/ir/` uploaded impulse response WAV files
 - `user/ir/sets/` optional named IR set definitions for build selection
 - `user/README.md` describes the local user-asset area
@@ -234,6 +238,7 @@ It keeps effects as separate host binaries and renders a chain by running them o
 - add stages in any order
 - move stages around without recompiling a combined patch
 - set presets, tap tempo, and per-stage parameter overrides
+- assign per-stage IR sets for IR-capable stages
 - turn the current runtime chain into a generated device effect
 - render a final WAV output
 
@@ -247,14 +252,26 @@ ir-sets
 ir-set create mesa_mixes
 add auto_wah funk
 add diode_overdrive_circuit bite
+add ir_convolver first
+stage-ir-set 3 mesa_mixes
 move 2 1
 param 1 amount 0.9
-input test/inputs/user/example.mp3
+input user/test-inputs/example.mp3
 render test/outputs/example-runtime-chain.wav
 generate my_chain_effect
 ```
 
 The console also supports `save <file.json>` and `load <file.json>` so you can keep reusable test chain setups.
+
+For IR-capable stages, use:
+
+```text
+stage-ir-set 2 ira
+stage-ir-set 3 auto
+stage-ir-set 3
+```
+
+Use `stage-ir-set <stage>` with no second argument to inspect the current assignment and the available named sets. This is stage-local, so two different `ir_convolver` stages can point at different sets.
 
 IR set management also lives in the console. You do not need to hand-edit `user/ir/sets/*.json`.
 
@@ -377,6 +394,7 @@ ir-files
 ir-set create my_cab_set
 ir-sets
 ir-set show my_cab_set
+stage-ir-set 2 my_cab_set
 ```
 
 The `ir_convolver` effect embeds the selected set into the host and device binaries, exposes the compiled IR catalog through `--list-presets`, and lets knob 1 or the left footswitch cycle among the embedded IRs.

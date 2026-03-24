@@ -2,16 +2,14 @@ build/
 test/clean/*.wav
 test/outputs/*.wav
 test/inputs/*.wav
+user/**
 user/ir/**
 user/test-inputs/**
 !user/.gitkeep
 !user/README.md
-!user/ir/
 !user/ir/.gitkeep
 !user/test-inputs/.gitkeep
-!user/ir/sets/
 !user/ir/sets/.gitkeep
-!user/ir/sets/*.json
 user/**/.DS_Store
 user/**/*:Zone.Identifier
 effects/generated/**

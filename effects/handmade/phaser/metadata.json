@@ -1,0 +1,64 @@
+{
+  "displayName": "Phaser",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "amount",
+      "label": "amount",
+      "description": "Sweep depth and feedback intensity.",
+      "defaultValue": 0.78
+    },
+    {
+      "paramIdx": 1,
+      "id": "speed",
+      "label": "speed",
+      "description": "Modulation rate from slow swirl to fast sweep.",
+      "defaultValue": 0.14
+    },
+    {
+      "paramIdx": 2,
+      "id": "mix",
+      "label": "mix",
+      "description": "Dry and phased signal blend.",
+      "defaultValue": 1.0
+    }
+  ],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "classic",
+      "description": "Small Stone style low-mid swirl.",
+      "params": [
+        0.78,
+        0.14,
+        1.0
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "deep",
+      "description": "Deeper notch movement with heavier regeneration.",
+      "params": [
+        0.9,
+        0.12,
+        1.0
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "spin",
+      "description": "Faster Small Stone style sweep.",
+      "params": [
+        0.74,
+        0.34,
+        1.0
+      ],
+      "tapBpm": null
+    }
+  ]
+}
