@@ -12,15 +12,16 @@ endif
 
 EFFECT_CPP := effects/$(EFFECT)/Effect.cpp
 EFFECT_HEADER := effects/$(EFFECT)/Effect.h
-HOST_EFFECT_SUPPORT_CPP := effects/$(EFFECT)/HostSupport.cpp
-EFFECT_LOCAL_CPP := $(filter-out $(EFFECT_CPP) $(HOST_EFFECT_SUPPORT_CPP),$(wildcard effects/$(EFFECT)/*.cpp))
+EFFECT_METADATA_JSON := effects/$(EFFECT)/metadata.json
+LEGACY_HOST_SUPPORT_CPP := effects/$(EFFECT)/HostSupport.cpp
+EFFECT_LOCAL_CPP := $(filter-out $(EFFECT_CPP) $(LEGACY_HOST_SUPPORT_CPP),$(wildcard effects/$(EFFECT)/*.cpp))
 
 ifeq ($(wildcard $(EFFECT_CPP)),)
 $(error Unknown EFFECT '$(EFFECT)'. Available effects: $(AVAILABLE_EFFECTS))
 endif
 
-ifeq ($(wildcard $(HOST_EFFECT_SUPPORT_CPP)),)
-$(error Missing host support file for EFFECT '$(EFFECT)'. Expected $(HOST_EFFECT_SUPPORT_CPP))
+ifeq ($(wildcard $(EFFECT_METADATA_JSON)),)
+$(error Missing effect metadata file for EFFECT '$(EFFECT)'. Expected $(EFFECT_METADATA_JSON))
 endif
 
 CC = $(TOOLCHAIN)gcc
@@ -33,6 +34,8 @@ HOST_MPG123_CFLAGS := $(shell pkg-config --cflags libmpg123 2>/dev/null || pkg-c
 HOST_MPG123_LIBS := $(shell pkg-config --libs libmpg123 2>/dev/null || pkg-config --libs mpg123 2>/dev/null)
 
 BUILD_ROOT := build
+GENERATED_BUILD_ROOT := $(BUILD_ROOT)/generated
+GENERATED_EFFECT_BUILD_DIR := $(GENERATED_BUILD_ROOT)/$(EFFECT)
 DEVICE_BUILD_ROOT := $(BUILD_ROOT)/device
 BUILD_DIR := $(DEVICE_BUILD_ROOT)/$(EFFECT)
 HOST_BUILD_ROOT := $(BUILD_ROOT)/host
@@ -41,6 +44,8 @@ QEMU_BUILD_ROOT := $(BUILD_ROOT)/qemu
 ARM_BENCH_BUILD_ROOT := $(QEMU_BUILD_ROOT)/bench
 ARM_BENCH_BUILD_DIR := $(ARM_BENCH_BUILD_ROOT)/$(EFFECT)
 QEMU_SMOKE_BUILD_DIR := $(QEMU_BUILD_ROOT)/smoke
+
+GENERATED_HOST_SUPPORT_CPP := $(GENERATED_EFFECT_BUILD_DIR)/HostSupport.cpp
 
 COMMON_FLAGS := -Wall -Wextra -Werror -fno-builtin -fno-common -ffunction-sections -fdata-sections \
                 -fsingle-precision-constant -g -mfloat-abi=hard -mthumb \
@@ -61,10 +66,10 @@ SRC_CPP += $(wildcard internal/*.cpp)
 SRC_CPP += $(EFFECT_CPP)
 SRC_CPP += $(EFFECT_LOCAL_CPP)
 OBJ := $(patsubst %.c,$(BUILD_DIR)/%.o,$(SRC_C)) $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(SRC_CPP))
-HOST_SRC_CPP := tools/host_runner.cpp $(wildcard source/*.cpp) $(EFFECT_CPP) $(EFFECT_LOCAL_CPP) $(HOST_EFFECT_SUPPORT_CPP)
+HOST_SRC_CPP := tools/host_runner.cpp $(wildcard source/*.cpp) $(EFFECT_CPP) $(EFFECT_LOCAL_CPP) $(GENERATED_HOST_SUPPORT_CPP)
 HOST_OBJ := $(patsubst %.cpp,$(HOST_BUILD_DIR)/%.o,$(HOST_SRC_CPP))
 ARM_BENCH_SRC_C := tools/arm_benchmark_startup.c
-ARM_BENCH_SRC_CPP := tools/arm_benchmark.cpp $(wildcard source/*.cpp) $(EFFECT_CPP) $(EFFECT_LOCAL_CPP) $(HOST_EFFECT_SUPPORT_CPP)
+ARM_BENCH_SRC_CPP := tools/arm_benchmark.cpp $(wildcard source/*.cpp) $(EFFECT_CPP) $(EFFECT_LOCAL_CPP) $(GENERATED_HOST_SUPPORT_CPP)
 ARM_BENCH_OBJ := $(patsubst %.c,$(ARM_BENCH_BUILD_DIR)/%.o,$(ARM_BENCH_SRC_C)) $(patsubst %.cpp,$(ARM_BENCH_BUILD_DIR)/%.o,$(ARM_BENCH_SRC_CPP))
 
 LDFLAGS = -nostartfiles --specs=nosys.specs -Wl,-gc-sections -T internal/patch_imx.ld \
@@ -190,11 +195,17 @@ $(QEMU_SMOKE_ELF): tools/qemu_smoke.cpp tools/qemu_smoke_startup.c tools/qemu_sm
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -c tools/qemu_smoke.cpp -o $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke.o
 	$(LD) $(CXXFLAGS) $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke_startup.o $(QEMU_SMOKE_BUILD_DIR)/qemu_smoke.o -o $@ -nostartfiles --specs=nosys.specs -T tools/qemu_smoke.ld -Wl,--start-group -lc -lm -lgcc -Wl,--end-group
 
+$(GENERATED_HOST_SUPPORT_CPP): $(EFFECT_METADATA_JSON) tools/render_host_support.js tools/effect_metadata.js | $(GENERATED_EFFECT_BUILD_DIR)
+	node tools/render_host_support.js $(EFFECT) > $@
+
 $(BUILD_DIR):
 	@$(MKDIR) $(call FIX_PATH,$(BUILD_DIR)) 2>$(NULL_DEVICE) || exit 0
 
 $(HOST_BUILD_DIR):
 	@$(MKDIR) $(call FIX_PATH,$(HOST_BUILD_DIR)) 2>$(NULL_DEVICE) || exit 0
+
+$(GENERATED_EFFECT_BUILD_DIR):
+	@$(MKDIR) $(call FIX_PATH,$(GENERATED_EFFECT_BUILD_DIR)) 2>$(NULL_DEVICE) || exit 0
 
 $(ARM_BENCH_BUILD_DIR):
 	@$(MKDIR) $(call FIX_PATH,$(ARM_BENCH_BUILD_DIR)) 2>$(NULL_DEVICE) || exit 0

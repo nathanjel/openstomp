@@ -1,0 +1,22 @@
+{
+  "displayName": "Passthrough",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "unity",
+      "description": "No processing, useful as a baseline render.",
+      "params": [
+        null,
+        null,
+        null
+      ],
+      "tapBpm": null
+    }
+  ]
+}

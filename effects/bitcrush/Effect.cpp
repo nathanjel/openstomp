@@ -1,10 +1,17 @@
 #include "Effect.h"
 
+#include "../../source/dsp/EffectDsp.h"
+
 #include <cmath>
 
-class BitcrushEffect : public Patch
+class BitcrushEffect : public fxdsp::EffectBase
 {
   public:
+    void init() override
+    {
+        applyDefaultParameterValues();
+    }
+
     void setWorkingBuffer(std::span<float, kWorkingBufferSize> /* buffer */) override {}
 
     void processAudio(std::span<float> audioBufferLeft, std::span<float> audioBufferRight) override
@@ -35,8 +42,6 @@ class BitcrushEffect : public Patch
             paramValue = value;
         }
     }
-
-    void init() override {}
 
     void handleAction(int /* idx */) override { state = !state; }
 

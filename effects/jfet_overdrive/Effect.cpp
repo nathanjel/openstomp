@@ -17,7 +17,7 @@ float shapeJfet(float input, float drive)
 }
 }
 
-class JfetOverdriveEffect : public Patch
+class JfetOverdriveEffect : public fxdsp::EffectBase
 {
   public:
     void init() override
@@ -28,9 +28,7 @@ class JfetOverdriveEffect : public Patch
         toneFilterRight.reset();
         dcBlockerLeft.reset();
         dcBlockerRight.reset();
-        setParamValue(0, getParameterMetadata(0).defaultValue);
-        setParamValue(1, getParameterMetadata(1).defaultValue);
-        setParamValue(2, getParameterMetadata(2).defaultValue);
+        applyDefaultParameterValues();
     }
 
     void setWorkingBuffer(std::span<float, kWorkingBufferSize> /* buffer */) override {}
@@ -96,8 +94,6 @@ class JfetOverdriveEffect : public Patch
             break;
         }
     }
-
-    void handleAction(int /* actionIdx */) override {}
 
     Color getStateLedColor() override
     {

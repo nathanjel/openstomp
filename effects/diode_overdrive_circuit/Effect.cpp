@@ -70,7 +70,7 @@ class DiodeStageSolver
 };
 }
 
-class DiodeOverdriveCircuitEffect : public Patch
+class DiodeOverdriveCircuitEffect : public fxdsp::EffectBase
 {
   public:
     void init() override
@@ -87,9 +87,7 @@ class DiodeOverdriveCircuitEffect : public Patch
         solverRight.reset();
         previousInputLeft = 0.0f;
         previousInputRight = 0.0f;
-        setParamValue(0, getParameterMetadata(0).defaultValue);
-        setParamValue(1, getParameterMetadata(1).defaultValue);
-        setParamValue(2, getParameterMetadata(2).defaultValue);
+        applyDefaultParameterValues();
     }
 
     void setWorkingBuffer(std::span<float, kWorkingBufferSize> /* buffer */) override {}
@@ -161,8 +159,6 @@ class DiodeOverdriveCircuitEffect : public Patch
             break;
         }
     }
-
-    void handleAction(int /* actionIdx */) override {}
 
     Color getStateLedColor() override
     {

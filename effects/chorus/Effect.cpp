@@ -27,7 +27,7 @@ static_assert((kEffectWorkingBufferSize / 2) >= kMinimumDelaySamplesPerChannel,
               "Chorus working buffer slice is too small.");
 }
 
-class ChorusEffect : public Patch
+class ChorusEffect : public fxdsp::EffectBase
 {
   public:
     static constexpr int kDelayLineSamples = kEffectWorkingBufferSize / 2;
@@ -36,9 +36,7 @@ class ChorusEffect : public Patch
     {
         lfo.reset();
         writeIndex = 0;
-        setParamValue(0, getParameterMetadata(0).defaultValue);
-        setParamValue(1, getParameterMetadata(1).defaultValue);
-        setParamValue(2, getParameterMetadata(2).defaultValue);
+        applyDefaultParameterValues();
     }
 
     void setWorkingBuffer(std::span<float, kWorkingBufferSize> buffer) override
@@ -138,8 +136,6 @@ class ChorusEffect : public Patch
             break;
         }
     }
-
-    void handleAction(int /* actionIdx */) override {}
 
     Color getStateLedColor() override
     {

@@ -1,0 +1,72 @@
+{
+  "displayName": "Tape Delay",
+  "workingBuffer": {
+    "minFloats": 144008,
+    "defaultFloats": 2400000,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "feedback",
+      "label": "feedback",
+      "description": "How much delayed signal is fed back into the tape loop.",
+      "defaultValue": 0.62
+    },
+    {
+      "paramIdx": 1,
+      "id": "saturation",
+      "label": "saturation",
+      "description": "Drive on the write head with tape-style soft saturation.",
+      "defaultValue": 0.28
+    },
+    {
+      "paramIdx": 2,
+      "id": "mix",
+      "label": "mix",
+      "description": "Dry and wet balance at the tape delay output.",
+      "defaultValue": 0.32
+    }
+  ],
+  "actions": [
+    {
+      "actionIdx": 0,
+      "id": "tap_tempo",
+      "label": "tap tempo",
+      "description": "Updates delay time from the interval between left-footswitch presses.",
+      "defaultTapBpm": 120
+    }
+  ],
+  "hostPresets": [
+    {
+      "name": "tight",
+      "description": "Controlled repeats with moderate tape character.",
+      "params": [
+        0.44,
+        0.22,
+        0.26
+      ],
+      "tapBpm": 120
+    },
+    {
+      "name": "washed",
+      "description": "Broader ambience with a wetter balance.",
+      "params": [
+        0.72,
+        0.42,
+        0.52
+      ],
+      "tapBpm": 96
+    },
+    {
+      "name": "dub",
+      "description": "Long repeats, heavier drive, slower tap.",
+      "params": [
+        0.82,
+        0.58,
+        0.48
+      ],
+      "tapBpm": 82
+    }
+  ]
+}

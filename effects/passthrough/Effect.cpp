@@ -1,6 +1,8 @@
 #include "Effect.h"
 
-class PassthroughEffect : public Patch
+#include "../../source/dsp/EffectDsp.h"
+
+class PassthroughEffect : public fxdsp::EffectBase
 {
   public:
     void init() override {}
@@ -18,8 +20,6 @@ class PassthroughEffect : public Patch
     }
 
     void setParamValue(int /* paramIdx */, float /* value */) override {}
-
-    void handleAction(int /* actionIdx */) override {}
 
     Color getStateLedColor() override { return Color::kDimGreen; }
 };

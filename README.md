@@ -54,14 +54,23 @@ Source:
 - `tools/` host runner, demo generator, and QEMU support code
 - `docs/` project notes
 
-Composition metadata:
+Effect metadata:
 
-- `effects/<effect>/compose.json` describes routable parameters, available stage actions, and working-buffer requirements for the chain generator
+- `effects/<effect>/metadata.json` is the primary source of truth for host presets, parameter labels/defaults, stage actions, and working-buffer requirements
+- legacy `compose.json` and `HostSupport.cpp` files are still understood as fallback inputs for older effects, but new work should use `metadata.json`
+
+JS tool split:
+
+- `tools/effect_metadata.js` loads effect metadata for any UI or automation layer
+- `tools/host_chain_core.js` is the view-free host-chain model/service layer
+- `tools/generated_chain_core.js` is the view-free generated-chain model/codegen layer
+- `tools/host_chain_console.js` is one console UI on top of those modules
 
 Generated artifacts:
 
 - `build/device/<effect>/` `.elf` and `.endl` device builds
 - `build/host/<effect>/` native Linux host runner
+- `build/generated/<effect>/HostSupport.cpp` build-generated host metadata wrapper
 - `build/qemu/bench/<effect>/` Cortex-M7 benchmark image
 - `build/qemu/smoke/` minimal QEMU board smoke test
 
@@ -175,6 +184,8 @@ generate my_chain_effect
 
 The console also supports `save <file.json>` and `load <file.json>` so you can keep reusable test chain setups.
 
+The console is intentionally only a UI shell. If you want to build another frontend later, reuse `tools/host_chain_core.js` and `tools/generated_chain_core.js` instead of scraping console behavior.
+
 `generate <effect-name> [--force]` uses the current stage order and current effective parameter values as the starting point for a generated composite effect. It then asks for working-buffer allocation, knob routing, and footswitch routing, and writes a normal generated effect under `effects/<effect-name>/`.
 
 Repeated stages are supported. The first instance keeps the base stage name, and later instances use `#2`, `#3`, and so on for routing and action targets.
@@ -222,8 +233,10 @@ The generator writes:
 
 - `effects/<generated-effect>/Effect.cpp` chain wrapper
 - `effects/<generated-effect>/Stage*.cpp` per-stage wrappers with working-buffer offsets
-- `effects/<generated-effect>/HostSupport.cpp` host metadata
+- `effects/<generated-effect>/metadata.json` generated metadata
 - `effects/<generated-effect>/chain.json` the saved routing/allocation config
+
+Host support for both hand-written and generated effects is compiled from `metadata.json` into `build/generated/<effect>/HostSupport.cpp` during host and QEMU builds.
 
 QEMU workflow
 ----------

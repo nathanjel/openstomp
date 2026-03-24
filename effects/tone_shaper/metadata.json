@@ -1,0 +1,64 @@
+{
+  "displayName": "Tone Shaper",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "tone",
+      "label": "tone",
+      "description": "High-frequency contour from dark speaker-like rolloff to open top end.",
+      "defaultValue": 0.42
+    },
+    {
+      "paramIdx": 1,
+      "id": "body",
+      "label": "body",
+      "description": "Low-mid weight after the tone shaping stage.",
+      "defaultValue": 0.58
+    },
+    {
+      "paramIdx": 2,
+      "id": "level",
+      "label": "level",
+      "description": "Output level after shaping.",
+      "defaultValue": 0.78
+    }
+  ],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "warm",
+      "description": "Rolls off harsh highs and adds a little body after drive.",
+      "params": [
+        0.24,
+        0.7,
+        0.78
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "cab",
+      "description": "Speaker-like post filter for taming fizzy overdrive top end.",
+      "params": [
+        0.38,
+        0.58,
+        0.82
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "open",
+      "description": "Keeps more bite while still smoothing the highest edge.",
+      "params": [
+        0.64,
+        0.46,
+        0.76
+      ],
+      "tapBpm": null
+    }
+  ]
+}

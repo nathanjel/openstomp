@@ -13,16 +13,14 @@ float makeToneCutoff(float toneAmount)
 }
 }
 
-class ToneShaperEffect : public Patch
+class ToneShaperEffect : public fxdsp::EffectBase
 {
   public:
     void init() override
     {
         resetChannel(leftChannel);
         resetChannel(rightChannel);
-        setParamValue(0, getParameterMetadata(0).defaultValue);
-        setParamValue(1, getParameterMetadata(1).defaultValue);
-        setParamValue(2, getParameterMetadata(2).defaultValue);
+        applyDefaultParameterValues();
     }
 
     void setWorkingBuffer(std::span<float, kWorkingBufferSize> /* buffer */) override {}
@@ -74,8 +72,6 @@ class ToneShaperEffect : public Patch
             break;
         }
     }
-
-    void handleAction(int /* actionIdx */) override {}
 
     Color getStateLedColor() override
     {

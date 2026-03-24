@@ -1,0 +1,64 @@
+{
+  "displayName": "Diode Overdrive Circuit",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "drive",
+      "label": "drive",
+      "description": "Gain into the solved antiparallel-diode clipping stage.",
+      "defaultValue": 0.4
+    },
+    {
+      "paramIdx": 1,
+      "id": "tone",
+      "label": "tone",
+      "description": "Input tightening and output brightness around the clipper.",
+      "defaultValue": 0.56
+    },
+    {
+      "paramIdx": 2,
+      "id": "level",
+      "label": "level",
+      "description": "Output level after clipping.",
+      "defaultValue": 0.68
+    }
+  ],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "push",
+      "description": "Circuit-style clipping with moderate gain and open tone.",
+      "params": [
+        0.32,
+        0.62,
+        0.66
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "bite",
+      "description": "Sharper conduction and brighter post-filtering.",
+      "params": [
+        0.56,
+        0.74,
+        0.62
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "fuzz edge",
+      "description": "Higher drive with denser clipping and slightly darker tone.",
+      "params": [
+        0.82,
+        0.4,
+        0.72
+      ],
+      "tapBpm": null
+    }
+  ]
+}

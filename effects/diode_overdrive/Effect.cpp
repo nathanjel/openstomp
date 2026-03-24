@@ -25,7 +25,7 @@ float shapeDiode(float input, float drive)
 }
 }
 
-class DiodeOverdriveEffect : public Patch
+class DiodeOverdriveEffect : public fxdsp::EffectBase
 {
   public:
     void init() override
@@ -36,9 +36,7 @@ class DiodeOverdriveEffect : public Patch
         toneFilterRight.reset();
         dcBlockerLeft.reset();
         dcBlockerRight.reset();
-        setParamValue(0, getParameterMetadata(0).defaultValue);
-        setParamValue(1, getParameterMetadata(1).defaultValue);
-        setParamValue(2, getParameterMetadata(2).defaultValue);
+        applyDefaultParameterValues();
     }
 
     void setWorkingBuffer(std::span<float, kWorkingBufferSize> /* buffer */) override {}
@@ -104,8 +102,6 @@ class DiodeOverdriveEffect : public Patch
             break;
         }
     }
-
-    void handleAction(int /* actionIdx */) override {}
 
     Color getStateLedColor() override
     {

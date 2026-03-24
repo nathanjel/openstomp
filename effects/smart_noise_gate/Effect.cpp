@@ -36,7 +36,7 @@ float makeTimeCoefficient(float timeMs)
 }
 }
 
-class SmartNoiseGateEffect : public Patch
+class SmartNoiseGateEffect : public fxdsp::EffectBase
 {
   public:
     void init() override
@@ -56,9 +56,7 @@ class SmartNoiseGateEffect : public Patch
         calibrationFinished = false;
         learnedNoiseFloor = kFallbackNoiseFloor;
         updateLearnedThreshold();
-        setParamValue(0, getParameterMetadata(0).defaultValue);
-        setParamValue(1, getParameterMetadata(1).defaultValue);
-        setParamValue(2, getParameterMetadata(2).defaultValue);
+        applyDefaultParameterValues();
     }
 
     void setWorkingBuffer(std::span<float, kWorkingBufferSize> /* buffer */) override {}
@@ -149,8 +147,6 @@ class SmartNoiseGateEffect : public Patch
             break;
         }
     }
-
-    void handleAction(int /* actionIdx */) override {}
 
     Color getStateLedColor() override
     {

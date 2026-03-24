@@ -1,5 +1,7 @@
 #include "Effect.h"
 
+#include "../../source/dsp/EffectDsp.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -84,7 +86,7 @@ float wrapIndex(float index, float size)
 }
 }
 
-class TapeDelayEffect : public Patch
+class TapeDelayEffect : public fxdsp::EffectBase
 {
   public:
     static constexpr int kDelayLineSamples = kEffectWorkingBufferSize / 2;
@@ -92,6 +94,7 @@ class TapeDelayEffect : public Patch
     void init() override
     {
         resetState();
+        applyDefaultParameterValues();
     }
 
     void setWorkingBuffer(std::span<float, kWorkingBufferSize> buffer) override

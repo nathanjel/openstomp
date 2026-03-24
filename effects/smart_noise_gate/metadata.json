@@ -1,0 +1,64 @@
+{
+  "displayName": "Smart Noise Gate",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "sensitivity",
+      "label": "sensitivity",
+      "description": "Offset above the learned startup noise floor.",
+      "defaultValue": 0.5
+    },
+    {
+      "paramIdx": 1,
+      "id": "release",
+      "label": "release",
+      "description": "How quickly the gate closes after signal falls.",
+      "defaultValue": 0.45
+    },
+    {
+      "paramIdx": 2,
+      "id": "depth",
+      "label": "depth",
+      "description": "How strongly the closed gate attenuates the signal.",
+      "defaultValue": 0.82
+    }
+  ],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "tight",
+      "description": "Assertive cleanup with a short release and deep attenuation.",
+      "params": [
+        0.62,
+        0.26,
+        0.92
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "natural",
+      "description": "Balanced threshold offset and smoother decay.",
+      "params": [
+        0.48,
+        0.52,
+        0.74
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "soft",
+      "description": "Lighter cleanup that leaves more tail intact.",
+      "params": [
+        0.28,
+        0.7,
+        0.48
+      ],
+      "tapBpm": null
+    }
+  ]
+}

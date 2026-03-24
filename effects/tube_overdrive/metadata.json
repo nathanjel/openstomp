@@ -1,0 +1,64 @@
+{
+  "displayName": "Tube Overdrive",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "drive",
+      "label": "drive",
+      "description": "Input gain into the tube-style soft clipper.",
+      "defaultValue": 0.42
+    },
+    {
+      "paramIdx": 1,
+      "id": "tone",
+      "label": "tone",
+      "description": "Brightness and low-end tightness after clipping.",
+      "defaultValue": 0.56
+    },
+    {
+      "paramIdx": 2,
+      "id": "level",
+      "label": "level",
+      "description": "Output level after saturation.",
+      "defaultValue": 0.72
+    }
+  ],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "edge",
+      "description": "Low-gain breakup with open top end.",
+      "params": [
+        0.28,
+        0.64,
+        0.74
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "amp",
+      "description": "Mid-gain push with balanced warmth.",
+      "params": [
+        0.48,
+        0.52,
+        0.68
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "lead",
+      "description": "Smoother saturation with a little more output.",
+      "params": [
+        0.72,
+        0.44,
+        0.82
+      ],
+      "tapBpm": null
+    }
+  ]
+}

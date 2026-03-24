@@ -1,0 +1,64 @@
+{
+  "displayName": "Auto Wah",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "amount",
+      "label": "amount",
+      "description": "Sweep depth and overall wah intensity.",
+      "defaultValue": 0.62
+    },
+    {
+      "paramIdx": 1,
+      "id": "speed",
+      "label": "speed",
+      "description": "Envelope response time from snappy to smoother.",
+      "defaultValue": 0.54
+    },
+    {
+      "paramIdx": 2,
+      "id": "mix",
+      "label": "mix",
+      "description": "Dry and filtered signal blend.",
+      "defaultValue": 0.72
+    }
+  ],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "funk",
+      "description": "Snappy envelope sweep with a bright wet mix.",
+      "params": [
+        0.72,
+        0.72,
+        0.76
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "smooth",
+      "description": "Rounder response and a slightly gentler blend.",
+      "params": [
+        0.48,
+        0.34,
+        0.58
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "quack",
+      "description": "More sweep depth and a slower release for vowel-like peaks.",
+      "params": [
+        0.84,
+        0.46,
+        0.82
+      ],
+      "tapBpm": null
+    }
+  ]
+}

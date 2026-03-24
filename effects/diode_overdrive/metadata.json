@@ -1,0 +1,64 @@
+{
+  "displayName": "Diode Overdrive",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "drive",
+      "label": "drive",
+      "description": "Input gain into the diode-style clipping stage.",
+      "defaultValue": 0.36
+    },
+    {
+      "paramIdx": 1,
+      "id": "tone",
+      "label": "tone",
+      "description": "Brightness and low-end tightening after clipping.",
+      "defaultValue": 0.58
+    },
+    {
+      "paramIdx": 2,
+      "id": "level",
+      "label": "level",
+      "description": "Output level after clipping.",
+      "defaultValue": 0.66
+    }
+  ],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "push",
+      "description": "Focused clipping with moderate output.",
+      "params": [
+        0.34,
+        0.62,
+        0.66
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "bite",
+      "description": "Sharper attack and brighter top end.",
+      "params": [
+        0.58,
+        0.72,
+        0.62
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "fuzz edge",
+      "description": "Higher gain with restrained tone for thicker clipping.",
+      "params": [
+        0.82,
+        0.38,
+        0.74
+      ],
+      "tapBpm": null
+    }
+  ]
+}
