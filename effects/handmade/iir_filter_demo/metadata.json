@@ -1,0 +1,64 @@
+{
+  "displayName": "IIR Filter Demo",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "cutoff",
+      "label": "cutoff",
+      "description": "Biquad lowpass cutoff frequency from dark to bright.",
+      "defaultValue": 0.48
+    },
+    {
+      "paramIdx": 1,
+      "id": "resonance",
+      "label": "resonance",
+      "description": "IIR feedback emphasis around the cutoff region.",
+      "defaultValue": 0.22
+    },
+    {
+      "paramIdx": 2,
+      "id": "mix",
+      "label": "mix",
+      "description": "Dry/wet blend for the resonant lowpass output.",
+      "defaultValue": 0.86
+    }
+  ],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "gentle",
+      "description": "A smooth lowpass with modest resonance.",
+      "params": [
+        0.38,
+        0.12,
+        0.84
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "liquid",
+      "description": "Sweeter resonant contour without going into synth-like extremes.",
+      "params": [
+        0.54,
+        0.42,
+        0.9
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "squelch",
+      "description": "More pronounced IIR resonance for obvious filter movement.",
+      "params": [
+        0.46,
+        0.82,
+        0.94
+      ],
+      "tapBpm": null
+    }
+  ]
+}

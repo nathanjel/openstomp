@@ -35,6 +35,8 @@ Current examples:
 - `effects/handmade/diode_overdrive/`
 - `effects/handmade/diode_overdrive_circuit/`
 - `effects/handmade/flanger/`
+- `effects/handmade/fir_filter_demo/`
+- `effects/handmade/iir_filter_demo/`
 - `effects/handmade/jfet_overdrive/`
 - `effects/handmade/passthrough/`
 - `effects/handmade/smart_noise_gate/`
@@ -74,6 +76,32 @@ JS tool split:
 - `tools/host_chain_core.js` is the view-free host-chain model/service layer
 - `tools/generated_chain_core.js` is the view-free generated-chain model/codegen layer
 - `tools/host_chain_console.js` is one console UI on top of those modules
+
+DSP helpers:
+
+- `source/dsp/EffectDsp.h` is the umbrella compatibility header for the shared `fxdsp` helpers
+- narrower headers are available for new code:
+  - `source/dsp/Utils.h`
+  - `source/dsp/BasicFilters.h`
+  - `source/dsp/Modulation.h`
+  - `source/dsp/Fir.h`
+  - `source/dsp/Iir.h`
+  - `source/dsp/EffectBase.h`
+- FIR support now includes:
+  - `fxdsp::FirFilter<Taps>`
+  - `fxdsp::makeFirLowpass<Taps>()`
+  - `fxdsp::makeFirHighpass<Taps>()`
+  - `fxdsp::makeFirBandpass<Taps>()`
+- IIR support now includes:
+  - `fxdsp::Biquad`
+  - `fxdsp::makeLowpassBiquad()`
+  - `fxdsp::makeHighpassBiquad()`
+  - `fxdsp::makeBandpassBiquad()`
+- Example effects:
+  - `effects/handmade/fir_filter_demo/`
+  - `effects/handmade/iir_filter_demo/`
+
+For now, existing effects can keep including `source/dsp/EffectDsp.h`. New effects should prefer the narrower headers they actually use.
 
 Generated artifacts:
 

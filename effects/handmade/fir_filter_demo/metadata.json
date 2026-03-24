@@ -1,0 +1,64 @@
+{
+  "displayName": "FIR Filter Demo",
+  "workingBuffer": {
+    "minFloats": 0,
+    "defaultFloats": 0,
+    "sliceable": true
+  },
+  "parameters": [
+    {
+      "paramIdx": 0,
+      "id": "cutoff",
+      "label": "cutoff",
+      "description": "Windowed-sinc cutoff frequency from dark to bright.",
+      "defaultValue": 0.44
+    },
+    {
+      "paramIdx": 1,
+      "id": "focus",
+      "label": "focus",
+      "description": "Morphs the FIR shape from smooth lowpass toward a narrower band focus.",
+      "defaultValue": 0.24
+    },
+    {
+      "paramIdx": 2,
+      "id": "mix",
+      "label": "mix",
+      "description": "Dry/wet blend for the FIR-filtered signal.",
+      "defaultValue": 0.82
+    }
+  ],
+  "actions": [],
+  "hostPresets": [
+    {
+      "name": "smooth",
+      "description": "Gentle linear-phase lowpass smoothing.",
+      "params": [
+        0.34,
+        0.08,
+        0.8
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "focused",
+      "description": "Pushes the FIR shape toward a more selective mid emphasis.",
+      "params": [
+        0.52,
+        0.58,
+        0.9
+      ],
+      "tapBpm": null
+    },
+    {
+      "name": "telephone",
+      "description": "Narrower FIR coloration for obvious filtering.",
+      "params": [
+        0.22,
+        0.94,
+        0.96
+      ],
+      "tapBpm": null
+    }
+  ]
+}
